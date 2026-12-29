@@ -1,0 +1,841 @@
+#import "App.h"
+#import "Tiger.h"
+#import <dlfcn.h>
+#import <malloc/malloc.h>
+#import <Carbon/Carbon.h>
+#ifdef PAW_PACKS
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#endif
+
+static OSStatus shortcutPressed(EventHandlerCallRef handler, EventRef event, void *data) {
+    EventHotKeyID key;
+    if (GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof(key),NULL,&key)!=noErr ||
+        key.signature!='PCur' || key.id!=1) return eventNotHandledErr;
+    [(__bridge PCApp *)data flipStudio];
+    return noErr;
+}
+
+// currentSystemCursor can return a fresh object for the same cursor.
+// Compare the cursor itself, never an image of the desktop or editor.
+static BOOL samePointer(NSCursor *cursor, NSCursor *sample) {
+    if (!cursor || !sample) return NO;
+    if ([cursor isEqual:sample]) return YES;
+    if (!NSEqualPoints(cursor.hotSpot,sample.hotSpot) || !NSEqualSizes(cursor.image.size,sample.image.size)) return NO;
+    return [cursor.image.TIFFRepresentation isEqualToData:sample.image.TIFFRepresentation];
+}
+
+int PCClassifyPointer(NSCursor *shape) {
+    if (!shape) return PCShapeUnavailable;
+    if (samePointer(shape,NSCursor.arrowCursor) || samePointer(shape,NSCursor.pointingHandCursor)) return 0;
+    if (samePointer(shape,NSCursor.IBeamCursor) || samePointer(shape,NSCursor.IBeamCursorForVerticalLayout))
+        return PCTextCursor;
+    if (samePointer(shape,NSCursor.crosshairCursor) || samePointer(shape,NSCursor.resizeLeftRightCursor) ||
+        samePointer(shape,NSCursor.resizeUpDownCursor) || samePointer(shape,NSCursor.resizeLeftCursor) ||
+        samePointer(shape,NSCursor.resizeRightCursor) || samePointer(shape,NSCursor.resizeUpCursor) ||
+        samePointer(shape,NSCursor.resizeDownCursor)) return PCPrecision;
+    return 0;
+}
+
+// WindowServer keeps global registrations after the client exits. Save the
+// actual arrow before replacing it, and restore it when leaving desktop mode.
+static BOOL fishArrow(NSImage *fish) {
+    static NSArray *original;
+    static CGSize size;
+    static CGPoint hot;
+    static NSUInteger frames;
+    static CGFloat delay;
+    if (!fish && !original) return NO;
+    if (fish && original) return YES;
+    int (*connection)(void)=dlsym(RTLD_DEFAULT,"CGSMainConnectionID");
+    int (*copy)(int,const char*,CGSize*,CGPoint*,NSUInteger*,CGFloat*,CFArrayRef*)=dlsym(RTLD_DEFAULT,"CGSCopyRegisteredCursorImages");
+    int (*install)(int,const char*,bool,bool,CGSize,CGPoint,NSUInteger,CGFloat,CFArrayRef,int*)=dlsym(RTLD_DEFAULT,"CGSRegisterCursorWithImages");
+    if (!connection || !copy || !install) return NO;
+    int cid=connection(),seed=0;
+    const char *arrow="com.apple.coregraphics.ArrowS";
+    if (!fish) {
+        if (!install(cid,arrow,true,true,size,hot,frames,delay,(__bridge CFArrayRef)original,&seed)) original=nil;
+        return NO;
+    }
+    CFArrayRef saved=NULL;
+    if (copy(cid,arrow,&size,&hot,&frames,&delay,&saved) || !saved) return NO;
+    NSArray *prior=CFBridgingRelease(saved);
+    if (!prior.count || !fish.valid) return NO;
+    // The nose sits six points from the top left.
+    const CGPoint nose=CGPointMake(6,6);
+    NSMutableArray *images=[NSMutableArray array];
+    for (int pixels=32;pixels<=64;pixels*=2) {
+        NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:pixels
+            pixelsHigh:pixels bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+            colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        rep.size=NSMakeSize(32,32);
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        CGFloat f=30/MAX(fish.size.width,fish.size.height);
+        CGFloat w=fish.size.width*f,h=fish.size.height*f;
+        [fish drawInRect:NSMakeRect(16-w/2,16-h/2,w,h)];
+        [NSGraphicsContext restoreGraphicsState];
+        [images addObject:(__bridge id)rep.CGImage];
+    }
+    if (install(cid,arrow,true,true,CGSizeMake(32,32),nose,1,.1,(__bridge CFArrayRef)images,&seed)) return NO;
+    original=prior;
+    return YES;
+}
+
+@implementation PCApp {
+    EventHotKeyRef _shortcut;
+    EventHandlerRef _handler;
+    id _monitor, _wakeMonitor;
+    NSTimer *_timer;
+    PCTiger *_tiger;
+    BOOL _tigerIdle, _fishActive;
+
+    CFTimeInterval _last, _lastScroll, _lastPress[3], _pressedAt;
+    NSPoint _cursor, _origin;
+    uint32_t _display;
+    NSInteger _buttons, _wheel, _action, _rest;
+    NSUInteger _down;
+    BOOL _reset, _drag, _suspended, _asleep, _lastStage, _menuOpen, _manualTest;
+    NSInteger _menuLanguage, _soundRole;
+    int _foreground;
+    CFTimeInterval _nextFocus, _nextShape;
+    int _pointerFlags;
+#ifdef PAW_PACKS
+    NSTimer *_packTimer;
+    BOOL _exchanging, _showImported;
+    NSString *_previewKey;
+#endif
+}
+
+#ifdef PAW_PACKS
+- (int)packageOperation:(int)operation path:(NSString *)path output:(NSString **)output {
+    char bytes[8192]={0};
+    int status=_packs(operation,path.UTF8String,bytes,(int)sizeof(bytes));
+    bytes[sizeof(bytes)-1]=0;
+    if (output) *output=status==1 ? [NSString stringWithUTF8String:bytes] : nil;
+    if (status<0) NSLog(@"PawCursor package operation %d failed",operation);
+    return status;
+}
+- (PCPackCatalog *)nextCatalog {
+    // Collect all resources before acknowledging a new renderer snapshot.
+    // No PawTick may observe a half-published catalog.
+    _exchanging=YES;
+    BOOL pending=NO;
+    @try {
+        NSString *directory=nil;
+        if ([self packageOperation:PCPoll path:nil output:&directory]!=1) return nil;
+        pending=YES;
+        PCPackCatalog *catalog=[PCPackCatalog readDirectory:directory];
+        if (!catalog || [self packageOperation:PCCommit path:nil output:NULL]!=1) return nil;
+        pending=NO;
+        return catalog;
+    } @catch (NSException *error) {
+        NSLog(@"Cannot read companion catalog: %@",error.name);
+        return nil;
+    } @finally {
+        if (pending) [self packageOperation:PCAbort path:nil output:NULL];
+        _exchanging=NO;
+    }
+}
+- (BOOL)pollPackages {
+    if (_exchanging || _menuOpen || _studio.catalogBusy || _suspended || _asleep) return NO;
+    PCPackCatalog *catalog=[self nextCatalog];
+    if (!catalog) return NO;
+    [_model useCatalog:catalog];
+    [_studio catalogChanged];
+    // The closed status menu can own copies of portraits from an older
+    // generation. Its delegate will rebuild the rows on the next opening.
+    [_item.menu removeAllItems];
+    [self resetInput];
+    [self configureMenu];
+    if (_previewKey) {
+        if (_showImported && !self.onStage && [catalog previewForKey:_previewKey]) [self open];
+        if (self.onStage) [_studio previewPack:_previewKey];
+        _previewKey=nil;
+        _showImported=NO;
+    }
+    return YES;
+}
+- (NSString *)companionDirectory {
+    NSString *directory=nil;
+    if ([self packageOperation:PCFolder path:nil output:&directory]!=1 || !directory.isAbsolutePath) return nil;
+    return directory;
+}
+- (BOOL)importPack:(NSString *)path {
+    if (!path.isAbsolutePath || _exchanging) return NO;
+    NSString *key=nil;
+    if ([self packageOperation:PCImport path:path output:&key]!=1 || !key.length) return NO;
+    _previewKey=key;
+    _showImported=!self.onStage;
+    [self pollPackages];
+    return YES;
+}
+- (void)packageError {
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=[_model local:@"无法添加小伙伴。请检查伙伴包和目录。|無法新增小夥伴。請檢查夥伴包和目錄。|Check the companion package and folder.|仲間のパッケージとフォルダーを確認してください。|친구 패키지와 폴더를 확인하세요."];
+    if (self.onStage && !_studio.window.attachedSheet)
+        [alert beginSheetModalForWindow:_studio.window completionHandler:nil];
+    else [alert runModal];
+}
+- (void)addCompanion:(id)sender {
+    NSOpenPanel *panel=NSOpenPanel.openPanel;
+    UTType *type=[UTType typeWithFilenameExtension:@"paw"];
+    if (type) panel.allowedContentTypes=@[type];
+    panel.allowsMultipleSelection=NO;
+    panel.canChooseDirectories=NO;
+    void (^done)(NSModalResponse)=^(NSModalResponse response) {
+        if (response==NSModalResponseOK && ![self importPack:panel.URL.path]) [self packageError];
+    };
+    if (self.onStage) [panel beginSheetModalForWindow:_studio.window completionHandler:done];
+    else done([panel runModal]);
+}
+- (void)openCompanions:(id)sender {
+    NSString *directory=[self companionDirectory];
+    if (!directory || ![NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:directory isDirectory:YES]])
+        [self packageError];
+}
+#endif
+
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+#ifdef PAW_PACKS
+    PCPackCatalog *initial=[self nextCatalog];
+    _model=[[PCModel alloc] initForTest:_testing catalog:initial];
+#else
+    _model=[[PCModel alloc] initForTest:_testing];
+#endif
+    if (!_model || NSScreen.screens.count==0) {
+        fprintf(stderr,"Missing catalog or WindowServer display\n");
+        [self finishTest:3]; return;
+    }
+    _pet=[PCOverlay new];
+    _rear=[PCOverlay new];
+    _rear.level=_pet.level-1;
+    _accessory=[PCOverlay new];
+    _accessory.level=_pet.level+1;
+    NSNumber *size=_testing ? nil : [NSUserDefaults.standardUserDefaults objectForKey:@"TigerSize"];
+    _tigerSize=size && size.unsignedIntegerValue<=2 ? size.integerValue : 1;
+    if (!_testing && ![NSUserDefaults.standardUserDefaults boolForKey:@"UseOriginalPet"])
+        _tiger=[PCTiger new];
+    _tiger.flat=!_testing && [NSUserDefaults.standardUserDefaults boolForKey:@"TigerFlat"];
+#ifdef PAW_PACKS
+    _updates=[PCUpdates new];
+#endif
+    _item=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    NSString *glyphPath=[NSBundle.mainBundle pathForResource:@"TrayTemplate" ofType:@"png"];
+    NSImage *glyph=glyphPath ? [[NSImage alloc] initWithContentsOfFile:glyphPath] : nil;
+    glyph.size=NSMakeSize(17,17);
+    _item.button.image=glyph ?: PCSymbol(@"pawprint.fill",16);
+    _item.button.image.template=YES;
+    if (!_item.button.image) _item.button.title=@"P";
+    _item.button.accessibilityLabel=@"TigerCursor";
+    NSMenu *menu=[[NSMenu alloc] initWithTitle:@"TigerCursor"];
+    menu.delegate=self;
+    menu.autoenablesItems=NO;
+    _item.menu=menu;
+    [self configureMenu];
+    [self applicationMenu];
+    [self resetInput];
+    if (!_testing) {
+        [self observers];
+        [self registerShortcut];
+        [self trackMouse];
+        [self timer];
+#ifdef PAW_PACKS
+        // Keep watching even with the desktop animation paused. The managed
+        // watcher serves unchanged polls from memory.
+        __weak PCApp *weak=self;
+        _packTimer=[NSTimer scheduledTimerWithTimeInterval:.5 repeats:YES block:^(NSTimer *timer) {
+            @autoreleasepool { [weak pollPackages]; }
+        }];
+#endif
+    }
+    if (_testing || (_model.firstLaunch && !_tiger)) [self open];
+    if (_testing) [self waitForStudio:CACurrentMediaTime()];
+}
+- (void)waitForStudio:(CFTimeInterval)start {
+    // Wait for actual frames, not an assumed launch time. A cold WindowServer
+    // and the first decode of the sprite atlas can outlast a fixed delay.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,150*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        @autoreleasepool {
+            double elapsed=CACurrentMediaTime()-start;
+            if ((self.frames<6 || !self.studio.stage.picture.valid) && elapsed<15) {
+                [self waitForStudio:start];
+                return;
+            }
+            fprintf(stdout,"AppKit launch in %.2fs: %ld frames, timer=%d, visible=%d, screen=%d, image=%d.\n",
+                elapsed,(long)self.frames,self->_timer.valid,self.onStage,
+                self.studio.window.screen!=nil,self.studio.stage.picture.valid);
+            fflush(stdout);
+            self->_manualTest=YES;
+            [self->_timer invalidate]; self->_timer=nil;
+            @try { [self smoke]; }
+            @catch (NSException *e) { NSLog(@"Smoke test failed: %@",e); [self finishTest:4]; }
+        }
+    });
+}
+- (void)observers {
+    NSNotificationCenter *workspace=NSWorkspace.sharedWorkspace.notificationCenter;
+    [workspace addObserver:self selector:@selector(slept:) name:NSWorkspaceScreensDidSleepNotification object:nil];
+    [workspace addObserver:self selector:@selector(woke:) name:NSWorkspaceScreensDidWakeNotification object:nil];
+    [workspace addObserver:self selector:@selector(inactive:) name:NSWorkspaceSessionDidResignActiveNotification object:nil];
+    [workspace addObserver:self selector:@selector(active:) name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(layoutChanged:)
+        name:NSApplicationDidChangeScreenParametersNotification object:nil];
+}
+- (void)layoutChanged:(NSNotification *)n { [self resetInput]; }
+- (void)slept:(NSNotification *)n { _asleep=YES; [self hidePet]; [self timer]; }
+- (void)woke:(NSNotification *)n { _asleep=NO; [self resetInput]; [self timer]; }
+- (void)inactive:(NSNotification *)n { _suspended=YES; [self hidePet]; [self timer]; }
+- (void)active:(NSNotification *)n { _suspended=NO; [self resetInput]; [self timer]; }
+- (void)applicationWillTerminate:(NSNotification *)n {
+    [_model save]; [self cleanUp];
+}
+- (void)cleanUp {
+    fishArrow(nil);
+#ifdef PAW_PACKS
+    [_updates stop];
+    [_packTimer invalidate]; _packTimer=nil;
+#endif
+    [_timer invalidate]; _timer=nil;
+    if (_wakeMonitor) { [NSEvent removeMonitor:_wakeMonitor]; _wakeMonitor=nil; }
+    if (_monitor) { [NSEvent removeMonitor:_monitor]; _monitor=nil; }
+    if (_shortcut) { UnregisterEventHotKey(_shortcut); _shortcut=NULL; }
+    if (_handler) { RemoveEventHandler(_handler); _handler=NULL; }
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [_sound stop];
+    if (_item) [NSStatusBar.systemStatusBar removeStatusItem:_item];
+    _item=nil;
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)flag {
+    [self open]; return YES;
+}
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return NO; }
+- (BOOL)onStage { return _studio.window.visible && !_studio.window.miniaturized; }
+- (void)registerShortcut {
+    if (_testing) return;
+    if (!_model.shortcut && _shortcut) {
+        UnregisterEventHotKey(_shortcut); _shortcut=NULL;
+    }
+    if (_model.shortcut && !_shortcut) {
+        if (!_handler) {
+            EventTypeSpec spec={ kEventClassKeyboard,kEventHotKeyPressed };
+            InstallEventHandler(GetApplicationEventTarget(),shortcutPressed,1,&spec,
+                (__bridge void *)self,&_handler);
+        }
+        EventHotKeyID key={'PCur',1};
+        if (_handler && RegisterEventHotKey(kVK_ANSI_P,optionKey,key,GetApplicationEventTarget(),0,&_shortcut)!=noErr)
+            _shortcut=NULL;
+    }
+    _model.hotkeyAvailable=_shortcut!=NULL;
+}
+- (void)trackMouse {
+    // Mouse events only. Sampling buttons as well covers a slow or unavailable
+    // global monitor. A short debounce merges the two reports of one press.
+    __weak PCApp *weak=self;
+    NSEventMask mask=NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown|
+        NSEventMaskOtherMouseDown|NSEventMaskScrollWheel;
+    _monitor=[NSEvent addGlobalMonitorForEventsMatchingMask:mask handler:^(NSEvent *e) {
+        PCApp *s=weak;
+        if (!s || s.onStage || s.model.paused || s->_asleep || s->_suspended || s->_menuOpen) return;
+        if (e.type==NSEventTypeScrollWheel) {
+            if (e.momentumPhase!=NSEventPhaseNone) return;
+            double delta=e.scrollingDeltaY ?: e.scrollingDeltaX;
+            if (delta) [s react:0 scroll:delta>0 ? -120 : 120];
+        } else if (e.buttonNumber>=0 && e.buttonNumber<=2) {
+            [s react:PCButtons(1u<<e.buttonNumber,e.modifierFlags) scroll:0];
+        }
+    }];
+}
+- (void)react:(NSInteger)bits scroll:(NSInteger)scroll {
+    CFTimeInterval now=CACurrentMediaTime();
+    for (int i=0;i<3;i++) if ((bits & (1<<i)) && now-_lastPress[i]>.038) {
+        _buttons|=1<<i; _lastPress[i]=now;
+    }
+    if (_tigerIdle) _timer.fireDate=NSDate.date;
+    if (scroll && now-_lastScroll>.044) { _wheel=scroll; _lastScroll=now; }
+}
+- (void)resetInput {
+    if (_tigerIdle) {
+        _tigerIdle=NO;
+        [_timer invalidate]; _timer=nil; [self timer];
+    }
+    _reset=YES; _last=0; _buttons=_wheel=_action=_rest=0; _drag=NO;
+    _pressedAt=0;
+    _down=NSEvent.pressedMouseButtons&7;
+    _display=0;
+    [_sound stop]; [_accessory.canvas clearTrail]; [_studio.stage clearTrail];
+}
+- (void)hidePet {
+    _fishActive=fishArrow(nil);
+    if (_pet.visible) [_pet orderOut:nil];
+    if (_rear.visible) [_rear orderOut:nil];
+    if (_accessory.visible) [_accessory orderOut:nil];
+    [_sound stop];
+}
+- (void)timer {
+    if (_manualTest) return;
+    if (_wakeMonitor && !_tigerIdle) {
+        [NSEvent removeMonitor:_wakeMonitor]; _wakeMonitor=nil;
+    }
+    BOOL shouldRun=!_asleep && !_suspended && (!_model.paused || self.onStage);
+    if (!shouldRun) { if (_wakeMonitor) { [NSEvent removeMonitor:_wakeMonitor]; _wakeMonitor=nil; } [_timer invalidate]; _timer=nil; [self hidePet]; return; }
+    if (_timer) return;
+    __weak PCApp *weak=self;
+    // Wake on first motion. The idle timer is also a fallback if global events are unavailable.
+    if (_tigerIdle && !_wakeMonitor) {
+        _wakeMonitor=[NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved handler:^(NSEvent *event){
+            PCApp *app=weak;
+            if (app && app->_tigerIdle) app->_timer.fireDate=NSDate.date;
+        }];
+    }
+    NSInteger hz=(_tiger && !_tigerIdle) ? MIN(120,MAX(60,NSScreen.mainScreen.maximumFramesPerSecond)) : 60;
+    _timer=[NSTimer timerWithTimeInterval:(_tigerIdle ? 1./20 : 1./hz) repeats:YES block:^(NSTimer *timer) {
+        @autoreleasepool { [weak drawAt:CACurrentMediaTime()]; }
+    }];
+    _timer.tolerance=.001;
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+- (void)changed {
+    [_model save];
+    if (_menuLanguage!=_model.language) [self applicationMenu];
+    [self registerShortcut];
+    [self configureMenu];
+    [self timer];
+}
+- (void)configureMenu {
+    _item.button.appearsDisabled=_model.paused;
+    NSString *status=_model.paused ? _model.words[@"paused"] : (_tiger ? @"橘福福" : [_model name:_model.live]);
+    _item.button.toolTip=[NSString stringWithFormat:@"TigerCursor  ·  %@",status];
+}
+- (void)open {
+    [self hidePet];
+    [self resetInput];
+    if (!_studio) {
+        _studio=[[PCStudio alloc] initWithModel:_model];
+        _studio.host=self;
+    }
+    [_studio show];
+    [self timer];
+}
+- (void)dismiss {
+    if (_studio.window.attachedSheet) return;
+#ifdef PAW_PACKS
+    // Closing the Studio during an import also cancels its pending preview.
+    _previewKey=nil; _showImported=NO;
+#endif
+    [_studio close];
+    if (_tiger && !_testing) {
+        _studio=nil;
+        _sound=nil;
+        _rear.canvas.picture=nil;
+        _accessory.canvas.toy=nil;
+        // Wait until the just-closed gallery's autorelease pool drains.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
+            if (self->_tiger && !self->_studio) malloc_zone_pressure_relief(NULL,0);
+        });
+    }
+    [self resetInput];
+    [self timer];
+}
+- (void)flipStudio {
+    if (_studio.window.attachedSheet) return;
+    if (self.onStage && _studio.window.keyWindow) [self dismiss];
+    else [self open];
+}
+- (void)apply:(PCPick *)pick {
+    if (!pick || _studio.window.attachedSheet) return;
+    if (self.onStage && pick==_studio.draft && _studio.tigerPreview) {
+        _tigerSize=_studio.tigerSize;
+        if (!_testing) [NSUserDefaults.standardUserDefaults setInteger:_tigerSize forKey:@"TigerSize"];
+        [self tigerMenu:nil];
+        return;
+    }
+    if (_tiger) {
+        // Direct menu switches bypass the studio, which normally releases the arrow.
+        [self hidePet];
+        _tiger=nil;
+        if (!_testing) [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"UseOriginalPet"];
+    }
+    if (self.onStage && pick==_studio.draft)
+        [_model select:pick outfits:_studio.draftOutfits];
+    else [_model select:pick];
+    [self dismiss];
+    [self configureMenu];
+}
+- (void)playAction:(NSInteger)action { _action=action; }
+- (void)togglePause {
+    _model.paused=!_model.paused;
+    [self resetInput]; [self hidePet];
+    if (self.onStage) [_studio refresh];
+    [self changed];
+}
+- (void)togglePauseMenu:(id)sender { [self togglePause]; }
+- (void)toggleMuteMenu:(id)sender {
+    _model.muted=!_model.muted;
+    if (_model.muted) [_sound stop];
+    if (self.onStage) [_studio refresh];
+    [self changed];
+}
+- (void)tigerStyle:(id)sender {
+    _tiger.flat=!_tiger.flat;
+    if (!_testing) [NSUserDefaults.standardUserDefaults setBool:_tiger.flat forKey:@"TigerFlat"];
+    _studio.tigerPreview.flat=_tiger.flat;
+    [self resetInput];
+}
+- (BOOL)tigerActive { return _tiger!=nil; }
+- (void)tigerSize:(NSMenuItem *)item {
+    _tigerSize=item.tag;
+    if (!_testing) [NSUserDefaults.standardUserDefaults setInteger:_tigerSize forKey:@"TigerSize"];
+    [self resetInput];
+}
+- (void)tigerMenu:(id)sender {
+    if (_studio.window.attachedSheet) return;
+    if (!_tiger) {
+        _tiger=[PCTiger new];
+        _tiger.flat=!_testing && [NSUserDefaults.standardUserDefaults boolForKey:@"TigerFlat"];
+    }
+    if (!_tiger) return;
+    if (!_testing) [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"UseOriginalPet"];
+    _model.paused=NO;
+    [self hidePet];
+    [self dismiss];
+    [self changed];
+}
+- (void)showMenu:(id)sender { [self open]; }
+- (void)backMenu:(id)sender { [self apply:_model.previous]; }
+- (void)switchMenu:(NSMenuItem *)sender { [self apply:_model.slots[sender.tag]]; }
+#ifdef PAW_PACKS
+- (void)openUpdates { [_updates check:_model]; }
+- (void)showUpdates:(id)sender { [self openUpdates]; }
+#endif
+- (void)dismissMenu:(id)sender {
+    [self dismiss];
+}
+- (void)applicationMenu {
+    _menuLanguage=_model.language;
+    NSMenu *bar=[NSMenu new];
+    NSMenuItem *top=[NSMenuItem new];
+    [bar addItem:top];
+    top.submenu=[[NSMenu alloc] initWithTitle:@"TigerCursor"];
+#ifdef PAW_PACKS
+    NSString *updates=[_model local:@"检查更新…|檢查更新…|Updates…|アップデート…|업데이트…"];
+    [top.submenu addItemWithTitle:updates action:@selector(showUpdates:) keyEquivalent:@""].target=self;
+#endif
+    NSString *hide=[_model local:@"收起控制台|收起控制台|Close Studio|パネルを閉じる|패널 닫기"];
+    NSMenuItem *close=[top.submenu addItemWithTitle:hide action:@selector(dismissMenu:) keyEquivalent:@"w"];
+    close.target=self;
+    [top.submenu addItemWithTitle:_model.words[@"quit"] action:@selector(terminate:) keyEquivalent:@"q"];
+    NSApp.mainMenu=bar;
+}
+- (void)menuWillOpen:(NSMenu *)menu { _menuOpen=YES; }
+- (void)menuDidClose:(NSMenu *)menu {
+    _menuOpen=NO;
+    _down=NSEvent.pressedMouseButtons&7;
+#ifdef PAW_PACKS
+    if (_model.catalog) for (NSMenuItem *item in menu.itemArray)
+        if (item.action==@selector(switchMenu:)) item.image=nil;
+#endif
+}
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    [menu removeAllItems];
+    NSDictionary *w=_model.words;
+    NSMenuItem *(^row)(NSString *, NSString *, SEL)=^NSMenuItem *(NSString *title, NSString *icon, SEL sel) {
+        NSMenuItem *m=[menu addItemWithTitle:title action:sel keyEquivalent:@""];
+        m.target=self;
+        if (icon) m.image=PCSymbol(icon,14);
+        return m;
+    };
+    NSMenuItem *show=row(w[@"show"],@"macwindow",@selector(showMenu:));
+    if (_model.hotkeyAvailable) show.title=[show.title stringByAppendingString:@"     ⌥ P"];
+    if (_model.previous) {
+        row([NSString stringWithFormat:@"%@  %@",w[@"back"],[_model name:_model.previous]],
+            @"arrow.uturn.backward",@selector(backMenu:));
+    }
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *tiger=row(@"橘福福",@"pawprint.fill",@selector(tigerMenu:));
+    tiger.state=_tiger ? NSControlStateValueOn : NSControlStateValueOff;
+    if (_tiger) {
+        NSMenuItem *style=row(@"橘福福 3D 转向",@"rotate.3d",@selector(tigerStyle:));
+        style.enabled=[NSBundle.mainBundle URLForResource:@"Tiger" withExtension:@"png"]!=nil;
+        style.state=_tiger.flat ? NSControlStateValueOff : NSControlStateValueOn;
+        NSMenu *sizes=[NSMenu new];
+        row(@"橘福福大小",@"arrow.up.left.and.arrow.down.right",NULL).submenu=sizes;
+        for (NSInteger i=0;i<3;i++) {
+            NSMenuItem *item=[sizes addItemWithTitle:@[@"42 pt",@"58 pt",@"76 pt"][i]
+                                              action:@selector(tigerSize:) keyEquivalent:@""];
+            item.tag=i;
+            item.target=self;
+            item.state=i==_tigerSize ? NSControlStateValueOn : NSControlStateValueOff;
+        }
+    }
+    for (NSInteger k=0;k<4;k++) {
+        PCPick *p=_model.slots[k];
+        NSString *title=k==PCDuo ? [_model name:p] :
+            [NSString stringWithFormat:@"%@   ·   %@",w[@"family"][k],[_model name:p]];
+        NSMenuItem *m=row(title,nil,@selector(switchMenu:));
+        NSImage *img=[[_model thumb:p] copy];
+        img.size=NSMakeSize(23,23);
+        m.image=img;
+        m.tag=k;
+        m.state=!_tiger && k==_model.live.kind ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [menu addItem:NSMenuItem.separatorItem];
+    row(_model.paused ? w[@"resume"] : w[@"pause"],
+        _model.paused ? @"play.fill" : @"pause.fill",@selector(togglePauseMenu:));
+    NSMenuItem *mute=row(w[@"mute"],@"speaker.slash",@selector(toggleMuteMenu:));
+    mute.state=_model.muted ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:NSMenuItem.separatorItem];
+#ifdef PAW_PACKS
+    NSMenuItem *add=row([_model local:@"添加小伙伴…|新增小夥伴…|Add a companion…|仲間を追加…|친구 추가…"],
+                        @"plus.circle",@selector(addCompanion:));
+    add.enabled=!_studio.catalogBusy;
+    row([_model local:@"打开伙伴目录|打開夥伴目錄|Open companion folder|仲間フォルダーを開く|친구 폴더 열기"],
+        @"folder",@selector(openCompanions:));
+    [menu addItem:NSMenuItem.separatorItem];
+    row([_model local:@"检查 TigerCursor 更新…|檢查 TigerCursor 更新…|Check TigerCursor updates…|TigerCursor の更新…|TigerCursor 업데이트…"],
+        @"arrow.down.circle",@selector(showUpdates:));
+    [menu addItem:NSMenuItem.separatorItem];
+#endif
+    NSMenuItem *quit=[menu addItemWithTitle:w[@"quit"] action:@selector(terminate:) keyEquivalent:@"q"];
+    quit.target=NSApp;
+}
+static BOOL validImage(ImagePlane plane) {
+    return plane.pixels && plane.pixelWidth>0 && plane.pixelHeight>0 &&
+        plane.stride>=plane.pixelWidth*4 && plane.width>0 && plane.height>0;
+}
+static void showLayer(PCOverlay *window, ImagePlane plane, NSRect screen, double alpha) {
+    NSRect r=NSMakeRect(NSMinX(screen)+plane.left,NSMaxY(screen)-plane.top-plane.height,plane.width,plane.height);
+    [window.canvas paint:plane];
+    [window displayAt:r opacity:alpha];
+}
+- (void)drawAt:(CFTimeInterval)now {
+#ifdef PAW_PACKS
+    if (_exchanging) return;
+#endif
+    BOOL stage=self.onStage;
+    if (_asleep || _suspended || (!stage && _model.paused)) return;
+    if (stage!=_lastStage) {
+        _lastStage=stage;
+        [self resetInput];
+        if (stage) [self hidePet];
+    }
+    PCPick *pick=stage ? _studio.draft : _model.live;
+    NSPoint global=NSEvent.mouseLocation;
+    BOOL fixed=pick.fixed && !stage && !_tiger;
+    NSScreen *screen=stage ? _studio.window.screen : PCScreen(global,fixed ? pick.display : 0);
+    if (!screen) return;
+    uint32_t display=PCScreenID(screen);
+    BOOL closeFollow=(pick.place==PCPlayful || pick.place==PCClassicFollow) && !_model.reduced;
+    NSRect bounds=stage ? _studio.stage.bounds : ((_tiger || closeFollow) ? screen.frame : screen.visibleFrame);
+    if (NSWidth(bounds)<80 || NSHeight(bounds)<80) return;
+    NSPoint p=stage ? [_studio.stage convertPoint:[_studio.window convertPointFromScreen:global] fromView:nil] :
+        PCLocal(global,bounds);
+    BOOL menu=_menuOpen;
+    BOOL inside=stage && NSPointInRect(p,bounds) && !_studio.window.attachedSheet;
+    if (_testing) {
+        // Make regression pictures deterministic. Do not move the user's pointer.
+        p=NSMakePoint(NSWidth(bounds)*.47,NSHeight(bounds)*.58);
+        inside=NO;
+    }
+    NSUInteger down=_testing ? 0 : NSEvent.pressedMouseButtons & 7;
+    NSUInteger edge=down & ~_down;
+    if (!stage && edge && !menu) [self react:PCButtons(edge,NSEvent.modifierFlags) scroll:0];
+    if ((edge&1) && (!stage || inside) && !menu) {
+        _pressedAt=now;
+        _origin=global;
+    }
+    if (!(down&1) || (stage && !inside) || menu) {
+        _drag=NO; _pressedAt=0;
+    } else if (_pressedAt>0 && hypot(global.x-_origin.x,global.y-_origin.y)>8)
+        _drag=YES;
+    BOOL buttonChanged=_down!=down;
+    _down=down;
+    double dt=_last ? now-_last : 1./60;
+    BOOL moved=!NSEqualPoints(_cursor,p);
+    if (_display!=display) { _reset=YES; _display=display; }
+    if (stage && _studio.tigerPreview) {
+        PCCanvas *v=_studio.stage;
+        NSPoint aim=inside ? p : NSMakePoint(NSMidX(bounds),NSMidY(bounds));
+        [_studio.tigerPreview step:now point:aim bounds:bounds reset:_reset buttons:_buttons
+            scroll:_wheel drag:_drag size:_studio.tigerSize reduced:NO canvas:v];
+        NSImage *previousToy=v.toy;
+        v.toy=inside && _model.toy ? [_model toyImage:_model.toy] : nil;
+        v.showTrail=_model.toy==1 && _model.trail;
+        if (v.toy!=previousToy || !NSEqualPoints(_cursor,p)) v.cursor=NSMakePoint(p.x+14,p.y+14);
+        _reset=NO; _buttons=_wheel=_action=0; _cursor=p; _last=now;
+        return;
+    }
+    if (_tiger && !stage) {
+        if (!_reset && _tigerIdle && !_tiger.idleGesture && !_tiger.tailSway && !moved && !buttonChanged && !_buttons && !_wheel && dt<.5) return;
+        _cursor=p; _last=now;
+        BOOL idle=[_tiger step:now point:p bounds:bounds reset:_reset buttons:_buttons
+                         scroll:_wheel drag:_drag size:_tigerSize reduced:_model.reduced canvas:_pet.canvas];
+        NSInteger toy=_model.toy;
+        NSImage *image=toy && (_reset || !_fishActive) ? [_model toyImage:toy] : nil;
+        if (_reset && !_testing) _fishActive=fishArrow(toy==2 ? image : nil);
+        [self showToy:_fishActive ? nil : image at:global offset:toy==1 ? NSMakePoint(6,7) : NSMakePoint(16,17)
+                trail:toy==1 && _model.trail && !_model.reduced opacity:menu ? 0 : 1];
+        _reset=NO; _buttons=_wheel=0;
+        if (_tigerIdle!=idle) {
+            _tigerIdle=idle;
+            [_timer invalidate]; _timer=nil; [self timer];
+        }
+        return;
+    }
+    if (!_testing && !_reset && !moved && !buttonChanged && !_buttons && !_wheel && !_action && !_drag &&
+        dt<(_rest==2 ? .060 : _rest==1 ? .030 : .009)) return;
+    _last=now; _cursor=p;
+    Tick request={0};
+    request.width=NSWidth(bounds); request.height=NSHeight(bounds);
+    request.scale=screen.backingScaleFactor;
+    request.x=p.x; request.y=p.y; request.delta=dt;
+    request.pinX=pick.pinX*request.width; request.pinY=pick.pinY*request.height;
+    request.kind=(int)pick.kind; request.model=(int)pick.model;
+    request.size=(int)pick.size; request.spot=stage ? -1 : pick.spot;
+    BOOL sample=!stage && !_testing && _model.findSpace && !_model.reduced && pick.place==PCSmart;
+    if (sample) {
+        if (now>=_nextFocus) {
+            _foreground=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+            _nextFocus=now+.25;
+        }
+        request.display=(int32_t)display;
+        request.foreground=_foreground;
+        request.left=(int)round(NSMinX(bounds)-NSMinX(screen.frame));
+        request.top=(int)round(NSMaxY(screen.frame)-NSMaxY(bounds));
+    }
+    request.flags=(stage ? PCStage : 0) | (_reset ? PCReset : 0) | (inside ? PCInside : 0) |
+        ((_drag && _model.yarn) ? PCGrab : 0) | (_model.play ? PCPlay : 0) |
+        (_drag ? PCDrag : 0) | ((down&1) ? PCHeld : 0) | (menu ? PCMenu : 0) |
+        ((_model.reduced && !stage) ? PCReduce : 0) | ((int)_model.distance*PCDistance) |
+        (sample ? PCSample : 0) | (_model.outline ? 0 : PCHideOutline);
+    if (!stage && pick.place==PCClassicFollow) {
+        if (now>=_nextShape || _reset || _buttons || buttonChanged) {
+            _nextShape=now+(moved ? .04 : .09);
+            _pointerFlags=_testing ? 0 : CGCursorIsVisible() ?
+                PCClassifyPointer(NSCursor.currentSystemCursor) : PCNoPointer;
+        }
+        if (!_testing && !NSPointInRect(global,screen.visibleFrame)) request.flags|=PCReservedArea;
+        request.flags|=_pointerFlags | ((int)_model.pointerPolicy*PCPolicy) |
+            (_model.keepClear ? 0 : PCAllowOverlap) | (_model.yarn ? PCYarnEnabled : 0);
+    }
+    if (pick.group) {
+        NSDictionary *saved=stage ? _studio.draftOutfits : _model.outfits;
+#ifdef PAW_PACKS
+        // The bridge has one custom-look flag for all five actors. Supply
+        // defaults for the other four if just one ball has a custom outfit.
+        static NSString *const slots[]={@"281",@"282",@"283",@"284",@"285"};
+        BOOL custom=NO;
+        for (NSUInteger j=0;saved.count && j<5;j++) if (saved[slots[j]]) { custom=YES; break; }
+        for (NSUInteger j=0;custom && j<5;j++) {
+            NSString *key=slots[j];
+            NSArray<NSNumber *> *look=saved[key] ?: _model.data[@"styles"][key][@"look"];
+#else
+        for (NSUInteger j=0;saved.count && j<5;j++) {
+            NSArray<NSNumber *> *look=saved[@(256+25+j).stringValue];
+#endif
+            if (look.count!=13) continue;
+            request.flags|=PCHasLook;
+            for (NSUInteger i=0;i<13;i++) request.look[13*j+i]=look[i].intValue;
+        }
+    } else {
+        NSArray<NSNumber *> *look=stage ? _studio.appearance : [_model appearance:pick];
+        if (look.count==13) {
+            request.flags|=PCHasLook;
+            for (NSUInteger i=0;i<13;i++) request.look[i]=look[i].intValue;
+        }
+    }
+    request.buttons=(int)_buttons; request.scroll=(int)_wheel; request.action=(int)_action;
+    request.toy=pick.kind==PCCat ? (int)_model.toy : 0;
+    request.volume=(int)[_model gain:pick.kind];
+    _reset=NO; _buttons=_wheel=_action=0;
+    DisplayFrame f={0};
+    if (_next(&request,&f)!=0 || !validImage(f.front) ||
+        (!stage && pick.kind==PCDuo && !validImage(f.back))) {
+        [self hidePet];
+        if (_testing) [NSException raise:@"PawFrameError" format:@"invalid frame"];
+        _model.paused=YES;
+        [_timer invalidate]; _timer=nil;
+        [self configureMenu];
+        return;
+    }
+    _frames++;
+    _rest=f.rest;
+    _model.samples=f.samples;_model.sampleState=f.sampleState;_model.sampleTenths=f.sampleTenths;
+    NSInteger soundRole=(pick.kind<<16)|pick.model;
+    if (_soundRole!=soundRole) {
+        [_sound stop];
+        _soundRole=soundRole;
+    }
+    if (!_sound) _sound=[[PCSound alloc] initWithNames:_model.data[@"sounds"]];
+    [_sound playFrame:&f gain:request.volume];
+    NSInteger toy=f.holding ? 3 : request.toy;
+    NSImage *image=toy>0 ? [_model toyImage:toy] : nil;
+    BOOL trail=(toy==1 && _model.trail && (stage || !_model.reduced));
+    NSPoint offset=toy==1 ? NSMakePoint(6,7) : NSMakePoint(16,17);
+    if (stage) {
+        PCCanvas *v=_studio.stage;
+        v.toy=inside ? image : nil;
+        v.showTrail=trail;
+        v.cursor=NSMakePoint(p.x+offset.x,p.y+offset.y);
+        [v paint:f.front];
+        return;
+    }
+    if (f.back.pixels) showLayer(_rear,f.back,bounds,f.alpha);
+    else if (_rear.visible) [_rear orderOut:nil];
+    showLayer(_pet,f.front,bounds,f.alpha);
+    [self showToy:image at:global offset:offset trail:trail opacity:menu ? 0 : f.alpha];
+}
+- (void)showToy:(NSImage *)image at:(NSPoint)global offset:(NSPoint)offset
+          trail:(BOOL)trail opacity:(double)alpha {
+    if (!image || alpha<=0) {
+        if (_accessory.visible) [_accessory orderOut:nil];
+        [_accessory.canvas clearTrail];
+        return;
+    }
+    PCCanvas *v=_accessory.canvas;
+    CGFloat side=trail ? 216:40;
+    NSRect toyFrame=NSMakeRect(round(global.x+offset.x-side*.5),round(global.y-offset.y-side*.5),side,side);
+    [v shiftTrail:NSMakePoint(NSMinX(_accessory.frame)-NSMinX(toyFrame),NSMaxY(toyFrame)-NSMaxY(_accessory.frame))];
+    v.toy=image; v.showTrail=trail;
+    v.cursor=NSMakePoint(side*.5,side*.5);
+    [_accessory displayAt:toyFrame opacity:alpha];
+}
+
+- (void)finishTest:(int)result {
+    _result=result;
+    [self cleanUp];
+    [NSApp stop:nil];
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+        location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+        subtype:0 data1:0 data2:0] atStart:NO];
+}
+@end
+
+__attribute__((visibility("default")))
+int PawLaunch(PawTick next, int tickSize, int frameSize, int smoke
+#ifdef PAW_PACKS
+              , PawPacks packs, PawUpdate update
+#endif
+              ) {
+    @autoreleasepool {
+        if (!next || tickSize!=sizeof(Tick) || frameSize!=sizeof(DisplayFrame) || !NSThread.isMainThread) {
+            fprintf(stderr,"AppKit thread or native frame ABI mismatch (%d/%zu, %d/%zu)\n",
+                tickSize,sizeof(Tick),frameSize,sizeof(DisplayFrame));
+            return 2;
+        }
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        PCApp *delegate=[PCApp new];
+#ifdef PAW_PACKS
+        if (!packs) return 2;
+        delegate.packs=packs;
+        (void)update; // The upstream callback stays unused, preserving the engine ABI.
+#endif
+        delegate.next=next;
+        delegate.testing=smoke!=0;
+        delegate.result=smoke ? 5 : 0;
+        NSApp.delegate=delegate;
+        [NSApp run];
+        return delegate.result;
+    }
+}

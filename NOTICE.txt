@@ -1,0 +1,37 @@
+PawCursor  ·  作品与许可
+Copyright (c) 2026 miniongk
+
+PawCursor 是为五月天歌迷制作的非官方桌面伙伴。
+自 v2.3.0 标签后的开发版本起，PawCursor 的程序代码采用 MIT + NO CLAUDE（MITNC-1.0）。
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
+分发时请完整保留 LICENSE，尤其是第 2 条的排除条款。
+2.3.0 和更早版本仍适用各自随附的许可证。
+
+卜卜、五球、奶蛙的形象、图鉴、标识及其衍生图像不在上述代码许可范围内。
+这包括程序中的公仔图层、缩略图，以及展示这些形象的截图和动图。
+项目未对上述素材授予额外的使用或再分发许可。相关权利归各自权利人所有。
+
+新伙伴的音效由 Sound 生成素材并在本地剪辑、混音，离线播放。
+
+灵感来自 Bitan Paul 创作的 Cat Cursor。感谢原作者带来的灵感。
+欢迎购买原作支持作者 https://www.catcursor.space/
+
+PawCursor is an unofficial desktop companion for Mayday fans.
+For revisions after the v2.3.0 tag, the program code is released under MIT + NO CLAUDE
+(MITNC-1.0). Keep the full LICENSE, including the exclusion in Section 2,
+when redistributing. Earlier releases retain their respective licenses.
+
+The code license does not cover Bubu, the five-ball
+characters, Milk Frog, reference art, logos or derivative images. This includes
+the figure data and thumbnails in the program, as well as screenshots
+and animated previews featuring those designs. This project grants
+no additional rights to use or redistribute that artwork. The respective
+rights holders retain their rights.
+
+The animal voices and short effects in tools/animals/sounds were prepared
+for PawCursor using Sound and local audio editing. All playback is offline.
+
+PawCursor was inspired by Bitan Paul's Cat Cursor. You can support the
+original creator at https://www.catcursor.space/
+
+https://github.com/miniongk/PawCursor

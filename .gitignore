@@ -1,0 +1,8 @@
+bin/
+.DS_Store
+macos/Resources/Tiger.png
+*.app
+*.zip
+*.dmg
+*.cape
+.env
