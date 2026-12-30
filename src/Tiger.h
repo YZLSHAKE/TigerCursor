@@ -7,6 +7,7 @@
 + (NSArray<NSString *> *)actionNames;
 + (NSArray<NSNumber *> *)favorites;
 + (NSArray<Class> *)catCoats;
++ (NSArray<Class> *)bunnyCoats;
 + (NSString *)displayName;
 + (NSString *)tagline;
 + (NSString *)profile;

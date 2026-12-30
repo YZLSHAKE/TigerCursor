@@ -287,30 +287,77 @@ static V wave(float phase) {
 }
 
 // Quadrupeds use local head coordinates so a curious glance pivots at the neck.
-static void petHead(Scene *s,BOOL dog,BOOL midnight,int fur,float h,float z,float yaw,float pitch,float tilt,
-                    float blink,float pant,float twitch,int ear,float lick) {
+// species: 0=cat, 1=dog, 2=fox, 3=bunny, 4=redpanda
+static void petHead(Scene *s,int species,BOOL midnight,BOOL ginger,BOOL caramel,int fur,float h,float z,
+                    float yaw,float pitch,float tilt,float blink,float pant,float twitch,int ear,float lick,float hop) {
+    BOOL dog=species==1, fox=species==2, bunny=species==3, panda=species==4;
     s->offset=P(s->sn*z,h,s->cs*z);
     s->cs=cosf(yaw); s->sn=sinf(yaw);
     s->tiltSin=sinf(tilt); s->tiltCos=cosf(tilt);
     s->pitchSin=sinf(pitch); s->pitchCos=cosf(pitch);
-    int white=midnight?0x453e50:0xfff4de,black=0x231b28;
-    float width=dog?1.08f:1.00f;
-    ball(s,P(0,0,0),width,.87,.88,fur);
+    int white=midnight?0x453e50:0xfff5e4, black=0x231b28;
+    float width=dog?1.08f:panda?1.09f:fox?1.04f:bunny?.98f:1.00f;
+    ball(s,P(0,0,0),width,bunny?.90f:.87f,fox?.92f:.88f,fur);
+    if(ginger) {
+        for(int i=-1;i<=1;i++) {
+            float sx=i*.24f;
+            linkPart(s,P(sx,.44,.69),P(sx*.75f,.76,.40),.042f,0xb85e22);
+        }
+    }
+    if(panda) {
+        // Dark raccoon-like tear streaks under eyes and white muzzle mask.
+        for(int f=-1;f<=1;f+=2) {
+            ball(s,P(.44*f,.33,.73),.155,.11,.065,white);
+            ball(s,P(.62*f,-.20,.44),.42,.33,.28,white);
+            linkPart(s,P(.38*f,-.02,.81),P(.30*f,-.32,.86),.075,0x3a2320);
+        }
+    }
     for (int f=-1;f<=1;f+=2) {
         float turn=f==ear?twitch:0;
-        float height=(dog?1.11f:1.30f)-turn*.55f;
-        V top=P(f*((dog?.79f:.87f)+turn),height,-.035);
-        Ring outer[]={{P(f*.62,.31,.02),.42,.31,fur},{P(f*.70,.68,0),.324,.255,fur},
-            {top+P(-.035*f,-.115,0),.135,.11,fur},{top,.048,.042,fur},{top+P(0,.023,0),0,0,fur}};
-        sweep(s,outer,5,P(0,0,1),18);
-        int lining=dog?0xa44a30:0xe58b94;
-        Ring inner[]={{P(.69*f,.52,.287),.21,.06,lining},{P(.72*f,.68,.249),.19,.044,lining},
-            {top+P(-.04*f,-.12,.117),.032,.025,0xffb592}};
-        sweep(s,inner,3,P(0,0,1),14);
-        if(dog) {
-            ball(s,P(.595*f,-.255,.388),.455,.388,.34,white);
-            ball(s,P(.46*f,.347,.708),.139,.075,.061,white);
+        if(bunny) {
+            // Long floppy lop-ears that sway with hops and ear twitches.
+            float flare=.18f+turn*.85f+.28f*hop;
+            V root=P(.72*f,.36,-.04);
+            V mid=root+P(f*(.34f+.25f*flare),-.42f+.32f*flare,.08f);
+            V tip=mid+P(f*(.18f+.22f*flare),-.62f+.35f*flare,.18f);
+            Ring earL[]={{root,.22,.16,fur},{mid,.29,.18,fur},{tip,.23,.13,fur},{tip+P(.04*f,-.14,.04),.03,.03,fur}};
+            sweep(s,earL,4,P(0,0,1),14);
+            Ring innerL[]={{root+P(.04*f,-.06,.12),.11,.05,0xf7a4b4},
+                           {mid+P(-.02*f,-.02,.13),.16,.05,0xf7a4b4},
+                           {tip+P(-.02*f,.05,.10),.11,.04,0xf7a4b4}};
+            sweep(s,innerL,3,P(0,0,1),10);
+        } else if(panda) {
+            // Rounded bear ears rimmed with crisp white fur.
+            float liftE=.69f+turn*.18f;
+            V ePos=P(.74*f,liftE,-.04);
+            ball(s,ePos,.34,.35,.19,white);
+            ball(s,ePos+P(-.03*f,-.03,.06),.25,.25,.14,0x3a2320);
+            ball(s,ePos+P(-.04*f,-.04,.12),.17,.16,.09,0xf4d8c8);
         } else {
+            float height=(fox?1.52f:dog?1.11f:1.30f)-turn*.55f;
+            V top=P(f*((fox?.93f:dog?.79f:.87f)+turn),height,-.035);
+            int tipCol=fox?0x2a2029:fur;
+            Ring outer[]={{P(f*.62,.31,.02),fox?.45:.42,.31,fur},{P(f*.70,.68,0),fox?.36:.324,.255,fur},
+                {top+P(-.035*f,-.14,0),.16,.12,tipCol},{top,.055,.045,tipCol},{top+P(0,.025,0),0,0,tipCol}};
+            sweep(s,outer,5,P(0,0,1),18);
+            int lining=fox?0xfff1dc:dog?0xa44a30:0xe58b94;
+            Ring inner[]={{P(.69*f,.52,.287),.21,.06,lining},{P(.72*f,.68,.249),.19,.044,lining},
+                {top+P(-.04*f,-.14,.117),.036,.025,fox?0xfff5e4:0xffb592}};
+            sweep(s,inner,3,P(0,0,1),14);
+        }
+        if(dog || fox) {
+            ball(s,P(.595*f,-.255,.388),fox?.48:.455,.388,.34,white);
+            if(dog) ball(s,P(.46*f,.347,.708),.139,.075,.061,white);
+            if(fox) {
+                for(int j=0;j<2;j++) {
+                    Ring tuft[]={{P(.82*f,-.20-j*.12,.30),.17,.17,white},
+                                 {P((1.18-j*.06)*f,-.11-j*.18,.24),.014,.012,white}};
+                    sweep(s,tuft,2,P(0,0,1),10);
+                }
+            }
+        } else if(bunny) {
+            ball(s,P(.56*f,-.22,.44),.38,.31,.30,caramel?0xfff5e6:white);
+        } else if(!panda) {
             ball(s,P(.685*f,-.20,.295),.344,.316,.328,fur);
             for(int j=0;j<2;j++) {
                 Ring tuft[]={{P(.77*f,-.18-j*.12,.30),.165,.18,fur},
@@ -318,11 +365,14 @@ static void petHead(Scene *s,BOOL dog,BOOL midnight,int fur,float h,float z,floa
                 sweep(s,tuft,2,P(0,0,1),10);
             }
         }
-        float x=(dog?.462f:.419f)*f,y=dog?.027:.04;
-        float eye=dog?.167:midnight?.249:.224, open=1-blink;
+        float x=(dog?.462f:panda?.445f:fox?.435f:bunny?.40f:.419f)*f;
+        float y=dog?.027f:bunny?.01f:panda?.03f:.04f;
+        float eye=dog?.167f:panda?.185f:bunny?.205f:fox?.215f:midnight?.249f:.224f;
+        float open=1-blink;
+        int iris=dog?0x844222:panda?0x4e2a1e:fox?0xe09c34:bunny?(caramel?0x7e4630:0xc45468):midnight?0xffcf52:ginger?0x7eb856:0xd5a959;
         if(open>.10) {
             ball(s,P(x,y,.791),eye+.021,(eye+.027)*open,.114,black);
-            ball(s,P(x,y-.012,.846),eye,eye*open,.091,dog?0x844222:midnight?0xffcf52:0xd5a959);
+            ball(s,P(x,y-.012,.846),eye,eye*open,.091,iris);
             ball(s,P(x,y+.018,.893),eye*(midnight?.64:.72),eye*.89*open,.066,0x1a1620);
             ball(s,P(x-.058,y+.088*open,.951),.055,.058*open,.026,0xffffff);
             ball(s,P(x+.072,y-.071*open,.952),.024,.023*open,.014,white);
@@ -330,26 +380,28 @@ static void petHead(Scene *s,BOOL dog,BOOL midnight,int fur,float h,float z,floa
             linkPart(s,P(x-.15,y-.035,.843),P(x,y+.022,.867),.027,black);
             linkPart(s,P(x,y+.022,.867),P(x+.15,y-.035,.843),.027,black);
         }
-        ball(s,P(.66*f,-.178,.712),.113,.044,.029,dog?0xf4a272:0xd67e88);
-        if(!dog) for(int j=0;j<3;j++) {
+        ball(s,P(.64*f,-.18,.712),.118,.046,.029,bunny?0xffa8ba:dog||fox?0xf4a272:0xd67e88);
+        if(species==0) for(int j=0;j<3;j++) {
             V a=P(.50*f,-.238-.063*j,.80),b=P((1.21-.05*j)*f,-.12-.156*j,.70);
             linkPart(s,a,b,.012,0xffe5c7);
         }
     }
-    if(!dog && !midnight) {
+    if(species==0 && !midnight && !ginger) {
         Ring blaze[]={{P(0,-.36,.756),.41,.126,white},{P(0,-.16,.84),.21,.087,white},
                       {P(0,.10,.846),.055,.049,white},{P(0,.32,.80),.015,.026,white}};
         sweep(s,blaze,4,P(0,0,1),16);
     }
-    float snout=dog?1.14:1.005;
+    float snout=fox?1.19f:dog?1.14f:panda?1.08f:bunny?.98f:1.005f;
     if(dog) ball(s,P(0,-.32,.926),.393,.179,.174,black);
+    if(fox) ball(s,P(0,-.24,.95),.27,.19,.24,white);
+    if(panda) ball(s,P(0,-.25,.88),.36,.24,.23,white);
     if(pant>.01 || lick>.01) {
         float length=.065+.115*pant+.13*lick;
         ball(s,P(-.094*lick,-.365-length*.39,snout-.035),.115,length,.071,0xf87989);
         linkPart(s,P(0,-.38,snout+.036),P(0,-.396-length*.68,snout+.036),.011,0xcf4b64);
     }
     for(int f=-1;f<=1;f+=2) {
-        ball(s,P(.16*f,-.254,snout-.208),dog?.318:.244,.187,.20,white);
+        ball(s,P(.16*f,-.254,snout-.208),dog?.318:fox?.25:.244,.187,.20,white);
         V prev=P(0,-.246,snout+.006);
         for(int i=1;i<=5;i++) {
             float u=i/5.f;
@@ -357,96 +409,126 @@ static void petHead(Scene *s,BOOL dog,BOOL midnight,int fur,float h,float z,floa
             linkPart(s,prev,v,.014,midnight?0xe4acaa:0x522d31); prev=v;
         }
     }
-    ball(s,P(0,-.146,snout),dog?.153:.091,dog?.104:.062,.076,dog?black:0xeb8082);
-    ball(s,P(-.033,-.112,snout+.069),.031,.015,.014,dog?0xa198a2:0xffddc9);
+    int noseCol=(dog || fox || panda) ? black : bunny ? 0xf58fa4 : 0xeb8082;
+    ball(s,P(0,-.146,snout),dog?.153:panda?.13:fox?.115:.091,dog?.104:panda?.092:.062,.076,noseCol);
+    ball(s,P(-.033,-.112,snout+.069),.031,.015,.014,(dog||fox||panda)?0xa198a2:0xffddc9);
 }
 
 static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerTail *motion,int coat) {
-    BOOL dog=coat==2, midnight=coat==3;
-    int fur=dog?0xe98a39:midnight?0x242135:0x373343, white=midnight?0x322e43:0xfff4de;
+    // coat: 1=TuxedoCat, 2=Shiba, 3=MidnightCat, 4=GingerCat, 5=RedFox, 6=WhiteBunny, 7=CaramelBunny, 8=RedPanda
+    int species=coat==2?1:coat==5?2:(coat==6||coat==7)?3:coat==8?4:0;
+    BOOL dog=species==1, fox=species==2, bunny=species==3, panda=species==4;
+    BOOL midnight=coat==3, ginger=coat==4, caramel=coat==7;
+    int fur=dog?0xe98a39:fox?0xe35d25:bunny?(caramel?0xd9a372:0xfff7ee):panda?0xc74e24:midnight?0x242135:ginger?0xee9644:0x373343;
+    int white=midnight?0x322e43:panda?0x2e201f:0xfff5e4;
+    int legFur=(fox || panda) ? 0x2b2024 : fur;
+    int pawCol=(fox || panda) ? 0x261d21 : (bunny ? (caramel?0xfff5e6:0xfff7ee) : white);
     float q=act ? fmaxf(0,sinf(phase)) : 0, walk=run*sinf(phase);
+    float hop=bunny ? run*fmaxf(0,sinf(phase)) : 0;
     float leap=act==26 ? q : 0;
     float load=act==26 ? sinf(fminf(1,q*2.65f)*M_PI) : 0;
     float gallop=fminf(1,fmaxf(0,(run-.69f)*4.6f));
     float sleep=act==15?q:0, stretch=act==18?q:0;
-    float sniff=dog && act==23?q:0, wash=!dog && act==23?q:0;
-    float play=act==14?q:0, knead=!dog && act==19?q:0;
-    float crouch=stretch+.67*sniff+(!dog?.56*play:0);
-    float jump=dog?.32*play:.38*play*fmaxf(0,-cosf(phase));
+    float sniff=(dog||fox) && act==23?q:0, wash=(!dog&&!fox) && act==23?q:0;
+    float play=act==14?q:0, knead=(species==0) && act==19?q:0;
+    float rearUp=(panda && act==14) ? q : 0;
+    float crouch=stretch*(panda?0:1)+.67*sniff+((species==0||fox)?.56*play:0);
+    float jump=bunny?.42*play:dog?.32*play:panda?.18*play:.38*play*fmaxf(0,-cosf(phase));
     float sit=(1-fminf(1,run*1.75f+2*leap))*(1-crouch)*(1-play)*(1-sleep);
-    float hip=1.14-.31*sit-.39*sleep+.14*stretch;
-    float chest=1.29+.09*sit-.52*crouch-.58*sleep-.115*knead;
-    float bodyWidth=dog?.77:.665;
-    s->bob=.035+jump-.22*load+run*(dog?.16:.085)*fabsf(sinf(phase))+.09*gallop*sinf(phase);
+    float hip=1.14-.31*sit-.39*sleep+.14*stretch*(panda?0:1)-.12*rearUp;
+    float chest=1.29+.09*sit-.52*crouch-.58*sleep-.115*knead+.44*rearUp;
+    float bodyWidth=dog?.77f:panda?.76f:bunny?.75f:fox?.64f:.665f;
+    s->bob=.035+jump-.22*load+(bunny?.28*hop:run*(dog?.16:.085)*fabsf(sinf(phase)))+.09*gallop*sinf(phase);
     chest+=.11*leap+.07*gallop*cosf(phase);
     hip+=.045*leap-.07*gallop*cosf(phase);
-    ball(s,P(0,hip,-.60),bodyWidth,.72,.82,fur);
-    ball(s,P(0,chest,-.031),bodyWidth*.94,.73,.846,fur);
+    ball(s,P(0,hip,-.60),bodyWidth,bunny?.78:.72,bunny?.78:.82,fur);
+    ball(s,P(0,chest,-.031),bodyWidth*.94,.73,bunny?.76:.846,fur);
     ball(s,P(0,chest-.086,.39),bodyWidth*.72,.632,.466,white);
 
-    // Cat tail winds around the haunch; a Shiba carries a thick curled plume.
+    // Species-specific tail: curled Shiba plume, lush fox brush, bunny pom-pom, ringed panda tail, or cat tail.
     float sway=motion ? motion->sway.x*.52+motion->angle[2].x*.44 : 0;
-    float wag=(act==21?q*sinf(phase*(dog?9:4)):0)+walk*.26+sway;
-    Ring tail[21];
-    for(int j=0;j<=20;j++){
-        float u=j/20.f, bend=1.30*wag*u*u;
-        V v;
-        if(dog) {
-            float a=u*5.97f;
-            v=P(.66*u+.34*bend,hip+.25+.68*(1-cosf(a))-.41*u,-.94-.77*sinf(a)-.28*u);
-        } else {
-            float up=fminf(1,run+leap+(1-run)*(act==21?q:0));
-            float a=u*(midnight?1.66:2.79);
-            V rest=P(1.33*sinf(a),hip+.02-(hip-.35)*sinf(u*1.58)+.25*bend,-.71-(.47+.59*sinf(u*1.57))*cosf(a)+.42*u);
-            if(midnight) rest=P(-1.68*sinf(a),hip+.08-.58*sinf(u*2.8)+.45*u*u,-.74+.68*u*u);
-            V high=P(.43*sinf(4*u)+.43*bend,hip+1.94*sinf(1.68*u),-.83-.95*sinf(2.8*u));
-            v=rest+(high-rest)*up;
-            v.z+=.31*bend;
-            v.y+=.21f*u*u*wag;
+    float wag=(act==21?q*sinf(phase*(dog?9:bunny?11:5)):0)+walk*.26+sway;
+    if(bunny) {
+        V puff=P(.22*wag,hip-.02+.08*hop,-1.34);
+        ball(s,puff,.36,.35,.36,caramel?0xfff5e6:0xffffff);
+    } else {
+        Ring tail[21];
+        for(int j=0;j<=20;j++){
+            float u=j/20.f, bend=1.30*wag*u*u;
+            V v;
+            if(dog) {
+                float a=u*5.97f;
+                v=P(.66*u+.34*bend,hip+.25+.68*(1-cosf(a))-.41*u,-.94-.77*sinf(a)-.28*u);
+            } else if(fox) {
+                // Big fluffy S-curved fox brush with generous white tip.
+                v=P(.42*sinf(2.6*u)+.52*bend,hip+.14+.68*sinf(2.1*u)-.18*u,-.92-1.50*u);
+            } else if(panda) {
+                // Thick, long, horizontally floating ringed tail.
+                v=P(.28*sinf(2.2*u)+.45*bend,hip+.08+.24*sinf(2.5*u),-.96-1.44*u);
+            } else {
+                float up=fminf(1,run+leap+(1-run)*(act==21?q:0));
+                float a=u*(midnight?1.66:2.79);
+                V rest=P(1.33*sinf(a),hip+.02-(hip-.35)*sinf(u*1.58)+.25*bend,-.71-(.47+.59*sinf(u*1.57))*cosf(a)+.42*u);
+                if(midnight) rest=P(-1.68*sinf(a),hip+.08-.58*sinf(u*2.8)+.45*u*u,-.74+.68*u*u);
+                V high=P(.43*sinf(4*u)+.43*bend,hip+1.94*sinf(1.68*u),-.83-.95*sinf(2.8*u));
+                v=rest+(high-rest)*up;
+                v.z+=.31*bend;
+                v.y+=.21f*u*u*wag;
+            }
+            float r;
+            if(fox) r=(.17f+.25f*sinf(u*M_PI*.92f))*(1-.08*u);
+            else if(panda) r=.25f*(1-.12*u);
+            else r=(dog?.28f:.149f)*(1-.18f*u);
+            if(j>=18) r*=sqrtf(fmaxf(0.f,1-(j-18)*(j-18)/4.f));
+            int tcol=fur;
+            if(fox) tcol=j>=13?0xfff6e8:fur;
+            else if(panda) tcol=(j%4<2)?0x462319:fur;
+            else if(ginger) tcol=(j>=16)?0xfff4de:(j%4==0?0xb85e22:fur);
+            else tcol=j>15?white:fur;
+            tail[j]=(Ring){v,r,r,tcol};
         }
-        float r=(dog?.28:.149)*(1-.18*u);
-        if(j>=18) r*=sqrtf(1-(j-18)*(j-18)/4.f);
-        tail[j]=(Ring){v,r,r,j>15?white:fur};
+        sweep(s,tail,21,(dog||fox||panda)?P(1,0,0):P(0,1,0),14);
     }
-    sweep(s,tail,21,dog?P(1,0,0):P(0,1,0),14);
     for(int f=-1;f<=1;f+=2) {
         for(int front=0;front<=1;front++) {
-            // Diagonal trot for the dog; hind paws follow the forepaws in a cat walk.
-            // At speed, pairs of paws gather into a bounding gait.
-            float a=phase+(f<0?M_PI-2.37*gallop:0)+(front?0:dog?M_PI:2.32+.70*gallop);
+            // Diagonal trot for dog/fox/panda; synchronized hop for bunny; cat walk/bound.
+            float a=bunny ? phase+(front?0:M_PI*.45f) :
+                phase+(f<0?M_PI-2.37*gallop:0)+(front?0:(dog||fox||panda)?M_PI:2.32+.70*gallop);
             float stride=run*cosf(a), rise=run*fmaxf(0,-sinf(a));
             float x=f*(front?.386:.455),z=front?.39:-.70;
             V base=P(x,front?chest:hip,z);
-            V paw=P(x+.11*f*(!front)*sit,.295+rise*(dog?.34:.235),z+.17+stride*(dog?.46:.365));
+            V paw=P(x+.11*f*(!front)*sit,.295+rise*(dog?.34:bunny?.38:.235),z+.17+stride*(dog?.46:fox?.48:.365));
             paw.z+=stride*(.15+.24*gallop)+(front?.86:-.81)*leap;
             paw.y+=rise*(.10+.13*gallop)+.65*leap+.22*load;
             if (!front) {
                 paw.z+=.42*sit;
-                ball(s,base+P(.048*f,-.14,.055),.332,.47,.456,fur);
+                ball(s,base+P(.048*f,-.14,.055),bunny?.38:.332,.47,.456,fur);
             } else {
-                paw+=P(.08*f,.02,.66)*stretch;
+                paw+=P(.08*f,.02,.66)*stretch*(panda?0:1);
+                paw+=P(.28*f,1.25,.55)*rearUp;
+                if(panda && act==18) paw+=P(.16*f,.65+.18*f*sinf(phase*4),.74)*q;
                 paw+=P(0,.08,-.08)*sleep;
                 paw+=P(0,.11*(1+f*sinf(phase*7)),.30+.13*f*cosf(phase*7))*knead;
                 if(act==12) paw+=P(.10*f,.58+.09*f*cosf(phase*4),.36)*q;
                 if(act==13 && f==-1) paw+=P(.055,dog?.42:.32,dog?.54:.78)*q;
-                if(act==16 && f==1) paw+=dog ? P(.14,.59,.68)*q : P(.29,.55+.18*sinf(phase*5),.46)*q;
-                if(act==19 && dog) paw+=P(.08*f,.19*(1+f*sinf(phase*8)),.43+.24*f*cosf(phase*8))*q;
+                if(act==16 && f==1) paw+=(dog||fox) ? P(.14,.59,.68)*q : P(.29,.55+.18*sinf(phase*5),.46)*q;
+                if(act==19 && (dog||fox||bunny||panda)) paw+=P(.08*f,.19*(1+f*sinf(phase*8)),.43+.24*f*cosf(phase*8))*q;
                 if(act==20 && !dog) paw+=P(0,.42+.17*f*sinf(phase*6),.39)*q;
                 if(f<0) paw+=P(.115,1.48+.25*sinf(5*phase),.83)*wash;
-                paw+=P(.10*f,.26,dog?.42:.63)*play;
+                paw+=P(.10*f,.26,(dog||fox)?.42:.63)*play*(panda?0:1);
             }
             V knee=(base+paw)*.5f+P(0,.018+.15*rise, (front?-1:1)*(.115+.17*rise));
-            float r=dog?.211:.169;
-            linkPart(s,base,knee,r,fur); ball(s,knee,r,r,r,fur);
-            linkPart(s,knee,paw,r*.89,fur);
-            ball(s,paw,.231,.188,.254,white);
-            for(int i=-1;i<=1;i++) ball(s,paw+P(i*.107,-.041,.138-.029*abs(i)),.093,.116,.126,white);
+            float r=dog?.211:panda?.215:fox?.162:.169;
+            linkPart(s,base,knee,r,panda?legFur:fur); ball(s,knee,r,r,r,legFur);
+            linkPart(s,knee,paw,r*.89,legFur);
+            ball(s,paw,.231,.188,bunny&&!front?.32:.254,pawCol);
+            for(int i=-1;i<=1;i++) ball(s,paw+P(i*.107,-.041,.138-.029*abs(i)),.093,.116,.126,pawCol);
         }
     }
     float throat=chest+.30;
-    int collar=dog?0x188c81:midnight?0x7871cf:0xd34143;
+    int collar=dog?0x188c81:fox?0x2c8e68:bunny?(caramel?0x4db89c:0xf2798f):panda?0xd89d32:ginger?0x3e8cd0:midnight?0x7871cf:0xd34143;
     ball(s,P(0,throat,.225),.742,.174,.689,collar);
-    if(dog) {
+    if(dog || fox) {
         Ring tie[]={{P(0,throat-.51,.886),.026,.044,collar},{P(0,throat-.06,.82),.444,.115,collar}};
         sweep(s,tie,2,P(0,0,1),16);
     }
@@ -454,16 +536,16 @@ static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerT
     ball(s,P(-.034,throat-.126,1.018),.044,.04,.021,cream);
     linkPart(s,P(-.054,throat-.189,1.026),P(.055,throat-.189,1.026),.014,brown);
 
-    float tilt=act==22?q*(dog?.39:.24):-.206*wash;
-    float pitch=.28-.32*crouch-.39*sniff-.24*wash;
+    float tilt=act==22?q*(dog||fox?.39:.24):-.206*wash;
+    float pitch=.28-.32*crouch-.39*sniff-.24*wash+.16*rearUp;
     float nod=sniff*(.064*cosf(phase*8)-.185)-.097*wash;
     float pant=dog ? .20*(1-sleep)+.24*run+(act==20 ? q*(.54+.22*sinf(phase*9)):0) : 0;
     if(act==20 && dog) pitch+=.10*q;
     float blink=act==17?fminf(1,1.45*q):fminf(1,sleep+wash+.92*knead);
     yaw+=sniff*.21*sinf(phase*4);
     float twitch=q*(.235+.16*sinf(phase*5));
-    petHead(s,dog,midnight,fur,chest+1.035+nod,.35+.28*crouch,yaw,pitch,tilt,blink,pant,twitch,
-            act==24?-1:act==25?1:0,wash);
+    petHead(s,species,midnight,ginger,caramel,fur,chest+1.035+nod,.35+.28*crouch-.12*rearUp,yaw,pitch,tilt,blink,pant,twitch,
+            act==24?-1:act==25?1:0,wash,hop);
 }
 
 static void model(Scene *s,float phase,float run,int act,float headYaw,const TigerTail *motion,BOOL bodyOnly) {

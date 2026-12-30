@@ -11,7 +11,7 @@
 @end
 
 @interface Studio : NSWindow <NSWindowDelegate>
-- (instancetype)initWithHost:(id)host actions:(NSMenu *)actions fish:(NSImage *)fish;
+- (instancetype)initWithHost:(id)host actions:(NSMenu *)actions pointers:(NSArray<NSImage *> *)pointers;
 - (void)syncSize:(NSInteger)size paused:(BOOL)paused pointerMode:(NSInteger)mode
    customPointer:(NSImage *)customPointer companion:(PCTiger *)companion;
 - (void)importCompanionSheet;

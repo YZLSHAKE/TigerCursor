@@ -4,7 +4,12 @@
 
 @interface TuxedoCat : PCTiger @end
 @interface MidnightCat : TuxedoCat @end
+@interface GingerCat : TuxedoCat @end
 @interface Shiba : PCTiger @end
+@interface RedFox : PCTiger @end
+@interface Bunny : PCTiger @end
+@interface CaramelBunny : Bunny @end
+@interface RedPanda : PCTiger @end
 @interface PCCustomPet : PCTiger
 - (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)dir;
 @end
@@ -90,8 +95,12 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     double _leapStart,_flightTime,_nextLeap,_speed;
 }
 
-+ (NSArray<Class> *)companions { return @[PCTiger.class,TuxedoCat.class,Shiba.class,MidnightCat.class]; }
-+ (NSArray<Class> *)catCoats { return @[TuxedoCat.class, MidnightCat.class]; }
++ (NSArray<Class> *)companions {
+    return @[PCTiger.class,TuxedoCat.class,Shiba.class,RedFox.class,Bunny.class,RedPanda.class,
+             MidnightCat.class,GingerCat.class,CaramelBunny.class];
+}
++ (NSArray<Class> *)catCoats { return @[TuxedoCat.class, MidnightCat.class, GingerCat.class]; }
++ (NSArray<Class> *)bunnyCoats { return @[Bunny.class, CaramelBunny.class]; }
 + (int)kind { return 0; }
 + (int)coat { return self.kind; }
 + (NSArray *)actionNames {
@@ -111,7 +120,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
             {1,.45,.75,2.1,.78,.89,1.75,2.35,1.16,1.85,1.25,2.34,.56,.56},
             {.88,.53,.72,1.85,.96,.33,1.19,1.55,1.84,1.22,.98,1.48,.43,.43}
         };
-        return times[self.kind-1][gesture-12];
+        return times[self.kind==2 ? 1 : 0][gesture-12];
     }
     if (gesture==16) return 1.18;
     if (gesture==24 || gesture==25) return .55;
@@ -439,7 +448,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
         if (now>=_nextIdle && now-_active<16) {
             static const NSInteger pool[][7]={{21,22,23,24,25,17,18},
                 {19,23,17,24,25,18,21},{20,22,23,21,18,24,25}};
-            const NSInteger *choices=pool[kind];
+            const NSInteger *choices=pool[kind==1 ? 1 : kind==2 ? 2 : 0];
             NSInteger count=_nextIdle-_active<5 ? 5 : 7;
             NSInteger pick;
             do { pick=choices[arc4random_uniform((uint32_t)count)]; } while (pick==_lastIdle);
@@ -536,6 +545,53 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
 + (NSString *)displayName { return @"墨团"; }
 + (NSString *)tagline { return @"金眼小黑猫，尾尖一动就准备扑了。"; }
 + (NSArray *)favorites { return @[@21,@20,@22,@18]; }
+@end
+
+@implementation GingerCat
++ (int)coat { return 4; }
++ (NSString *)displayName { return @"橘宝"; }
++ (NSString *)tagline { return @"暖洋洋的小橘猫，爱伸懒腰也爱追小鱼干。"; }
++ (NSArray *)favorites { return @[@18,@19,@16,@15]; }
+@end
+
+@implementation RedFox
++ (int)kind { return 3; }
++ (int)coat { return 5; }
++ (NSArray *)actionNames {
+    return @[@"抱爪",@"轻拍",@"林间飞扑",@"盘尾打盹",@"招手",@"慢眨眼",@"伸懒腰",@"扒拉",@"扑抓",@"甩大尾",@"歪头听",@"嗅一嗅",@"左耳轻抖",@"右耳轻抖"];
+}
++ (NSArray *)favorites { return @[@21,@16,@22,@14]; }
++ (NSString *)displayName { return @"小赤"; }
++ (NSString *)tagline { return @"蓬松白尖大尾巴，灵敏又好奇的小赤狐。"; }
+@end
+
+@implementation Bunny
++ (int)kind { return 4; }
++ (int)coat { return 6; }
++ (NSArray *)actionNames {
+    return @[@"抱紧",@"轻拍",@"原地蹦跳",@"团成球睡",@"挥小爪",@"眨眼",@"伸懒腰",@"刨草",@"开心蹦跶",@"抖毛球尾",@"歪头",@"洗耳朵",@"左耳摆动",@"右耳摆动"];
+}
++ (NSArray *)favorites { return @[@14,@23,@24,@21]; }
++ (NSString *)displayName { return @"团子"; }
++ (NSString *)tagline { return @"软绵绵雪白垂耳兔，走路一蹦一跳。"; }
+@end
+
+@implementation CaramelBunny
++ (int)coat { return 7; }
++ (NSString *)displayName { return @"奶糖"; }
++ (NSString *)tagline { return @"焦糖奶茶色垂耳兔，最喜欢晃动长耳朵。"; }
++ (NSArray *)favorites { return @[@14,@22,@25,@16]; }
+@end
+
+@implementation RedPanda
++ (int)kind { return 5; }
++ (int)coat { return 8; }
++ (NSArray *)actionNames {
+    return @[@"抱爪",@"拍爪",@"立正威吓",@"抱尾打盹",@"招手",@"眨眼",@"举爪卖萌",@"扒拉",@"扑抓",@"甩环尾",@"歪头",@"舔爪",@"左耳轻抖",@"右耳轻抖"];
+}
++ (NSArray *)favorites { return @[@14,@18,@21,@22]; }
++ (NSString *)displayName { return @"栗子"; }
++ (NSString *)tagline { return @"圆耳花尾小熊猫，开心时会高举双爪。"; }
 @end
 
 @implementation PCCustomPet {

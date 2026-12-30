@@ -21,6 +21,119 @@ static NSImage *fishImage(void) {
         return YES;
     }];
 }
+static NSImage *pawImage(void) {
+    return [NSImage imageWithSize:NSMakeSize(30,30) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSAffineTransform *xf=[NSAffineTransform transform];
+        [xf translateXBy:15 yBy:15]; [xf rotateByDegrees:42]; [xf translateXBy:-15 yBy:-15];
+        [xf concat];
+        NSColor *outline=[NSColor colorWithSRGBRed:.27 green:.15 blue:.12 alpha:1];
+        NSColor *fur=[NSColor colorWithSRGBRed:1 green:.95 blue:.88 alpha:1];
+        NSColor *pad=[NSColor colorWithSRGBRed:1 green:.60 blue:.67 alpha:1];
+        NSBezierPath *body=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(6.5,5.5,17,15.5)];
+        [fur setFill]; [body fill]; [outline setStroke]; body.lineWidth=1.6; [body stroke];
+        NSRect toes[]={NSMakeRect(5.2,17.8,5.8,7.2),NSMakeRect(12.1,20.2,5.8,7.4),NSMakeRect(19.0,17.8,5.8,7.2)};
+        for (int i=0;i<3;i++) {
+            NSBezierPath *t=[NSBezierPath bezierPathWithOvalInRect:toes[i]];
+            [fur setFill]; [t fill]; [outline setStroke]; t.lineWidth=1.5; [t stroke];
+            NSBezierPath *tp=[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(toes[i],1.5,1.8)];
+            [pad setFill]; [tp fill];
+        }
+        NSBezierPath *mainPad=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(10,8.2,10,8.4)];
+        [pad setFill]; [mainPad fill];
+        return YES;
+    }];
+}
+static NSImage *carrotImage(void) {
+    return [NSImage imageWithSize:NSMakeSize(30,30) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSColor *outline=[NSColor colorWithSRGBRed:.29 green:.16 blue:.08 alpha:1];
+        // Leafy green crown at bottom-right
+        NSBezierPath *leaf=[NSBezierPath bezierPath];
+        [leaf moveToPoint:NSMakePoint(18,11)];
+        [leaf curveToPoint:NSMakePoint(27,10) controlPoint1:NSMakePoint(22,14) controlPoint2:NSMakePoint(26,13)];
+        [leaf curveToPoint:NSMakePoint(21,7.5) controlPoint1:NSMakePoint(25,8) controlPoint2:NSMakePoint(23,7.5)];
+        [leaf curveToPoint:NSMakePoint(25,3.5) controlPoint1:NSMakePoint(25,6) controlPoint2:NSMakePoint(27,4.5)];
+        [leaf curveToPoint:NSMakePoint(18.5,8.5) controlPoint1:NSMakePoint(22,3) controlPoint2:NSMakePoint(20,5.5)];
+        [leaf curveToPoint:NSMakePoint(19.5,2.5) controlPoint1:NSMakePoint(18,5) controlPoint2:NSMakePoint(17.5,3)];
+        [leaf curveToPoint:NSMakePoint(16,9.5) controlPoint1:NSMakePoint(16.5,4.5) controlPoint2:NSMakePoint(15.5,7)];
+        [leaf closePath];
+        [[NSColor colorWithSRGBRed:.30 green:.76 blue:.34 alpha:1] setFill]; [leaf fill];
+        [outline setStroke]; leaf.lineWidth=1.4; leaf.lineJoinStyle=NSLineJoinStyleRound; [leaf stroke];
+        // Tapered orange carrot pointing sharply to top-left (5, 25)
+        NSBezierPath *body=[NSBezierPath bezierPath];
+        [body moveToPoint:NSMakePoint(4.5,25.5)];
+        [body curveToPoint:NSMakePoint(19.5,14.5) controlPoint1:NSMakePoint(10,23.5) controlPoint2:NSMakePoint(16.5,19.5)];
+        [body curveToPoint:NSMakePoint(14.5,8.5) controlPoint1:NSMakePoint(21.5,11.5) controlPoint2:NSMakePoint(18,7.5)];
+        [body curveToPoint:NSMakePoint(4.5,25.5) controlPoint1:NSMakePoint(10.5,12) controlPoint2:NSMakePoint(6.5,19)];
+        [body closePath];
+        [[NSColor colorWithSRGBRed:.98 green:.50 blue:.16 alpha:1] setFill]; [body fill];
+        [outline setStroke]; body.lineWidth=1.55; body.lineJoinStyle=NSLineJoinStyleRound; [body stroke];
+        [[NSColor colorWithSRGBRed:.82 green:.33 blue:.08 alpha:.85] setStroke];
+        [NSBezierPath strokeLineFromPoint:NSMakePoint(10,19.5) toPoint:NSMakePoint(12.5,21.5)];
+        [NSBezierPath strokeLineFromPoint:NSMakePoint(13.5,14.5) toPoint:NSMakePoint(16.5,17)];
+        return YES;
+    }];
+}
+static NSImage *yarnImage(void) {
+    return [NSImage imageWithSize:NSMakeSize(30,30) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSColor *outline=[NSColor colorWithSRGBRed:.35 green:.12 blue:.16 alpha:1];
+        // Trailing yarn thread leading to top-left tip (5, 25)
+        NSBezierPath *tail=[NSBezierPath bezierPath];
+        [tail moveToPoint:NSMakePoint(5,25)];
+        [tail curveToPoint:NSMakePoint(13.5,19.5) controlPoint1:NSMakePoint(6.5,20.5) controlPoint2:NSMakePoint(10,21.5)];
+        [outline setStroke]; tail.lineWidth=2.6; tail.lineCapStyle=NSLineCapStyleRound; [tail stroke];
+        [[NSColor colorWithSRGBRed:.95 green:.37 blue:.44 alpha:1] setStroke]; tail.lineWidth=1.4; [tail stroke];
+        // Round wool ball
+        NSBezierPath *ball=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(8.5,4.5,18,18)];
+        [[NSColor colorWithSRGBRed:.95 green:.37 blue:.44 alpha:1] setFill]; [ball fill];
+        [NSGraphicsContext saveGraphicsState];
+        [ball addClip];
+        [[NSColor colorWithSRGBRed:1 green:.62 blue:.66 alpha:.85] setStroke];
+        for (int i=0;i<3;i++) {
+            NSBezierPath *arc=[NSBezierPath bezierPath];
+            arc.lineWidth=1.5;
+            [arc moveToPoint:NSMakePoint(7,9+i*5)];
+            [arc curveToPoint:NSMakePoint(27,13+i*4) controlPoint1:NSMakePoint(14,6+i*5) controlPoint2:NSMakePoint(21,17+i*3)];
+            [arc stroke];
+        }
+        [[NSColor colorWithSRGBRed:.72 green:.20 blue:.28 alpha:.7] setStroke];
+        for (int i=0;i<2;i++) {
+            NSBezierPath *arc=[NSBezierPath bezierPath];
+            arc.lineWidth=1.4;
+            [arc moveToPoint:NSMakePoint(12+i*6,3)];
+            [arc curveToPoint:NSMakePoint(18+i*5,23) controlPoint1:NSMakePoint(19+i*4,10) controlPoint2:NSMakePoint(12+i*4,17)];
+            [arc stroke];
+        }
+        [NSGraphicsContext restoreGraphicsState];
+        [outline setStroke]; ball.lineWidth=1.6; [ball stroke];
+        return YES;
+    }];
+}
+static NSImage *boneImage(void) {
+    return [NSImage imageWithSize:NSMakeSize(30,30) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSAffineTransform *xf=[NSAffineTransform transform];
+        [xf translateXBy:15 yBy:15]; [xf rotateByDegrees:-45]; [xf translateXBy:-15 yBy:-15];
+        [xf concat];
+        NSColor *outline=[NSColor colorWithSRGBRed:.34 green:.22 blue:.14 alpha:1];
+        NSColor *ivory=[NSColor colorWithSRGBRed:1 green:.97 blue:.91 alpha:1];
+        NSBezierPath *p=[NSBezierPath bezierPath];
+        [p appendBezierPathWithOvalInRect:NSMakeRect(4.5,14.5,7.2,7.2)];
+        [p appendBezierPathWithOvalInRect:NSMakeRect(4.5,8.3,7.2,7.2)];
+        [p appendBezierPathWithOvalInRect:NSMakeRect(18.3,14.5,7.2,7.2)];
+        [p appendBezierPathWithOvalInRect:NSMakeRect(18.3,8.3,7.2,7.2)];
+        [p appendBezierPathWithRect:NSMakeRect(8.2,11.6,13.6,6.8)];
+        [outline setStroke]; p.lineWidth=3.0; p.lineJoinStyle=NSLineJoinStyleRound; [p stroke];
+        [ivory setFill]; [p fill];
+        [[NSColor colorWithSRGBRed:.94 green:.86 blue:.75 alpha:1] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(9.5,12.2,11,2.2) xRadius:1 yRadius:1] fill];
+        return YES;
+    }];
+}
+static NSArray<NSImage *> *builtInPointers(void) {
+    return @[fishImage(),pawImage(),carrotImage(),yarnImage(),boneImage()];
+}
+static NSArray<NSString *> *pointerKeys(void) {
+    return @[@"system",@"fish",@"paw",@"carrot",@"yarn",@"bone",@"custom"];
+}
 
 // Synthetic pointer traces do not move the user's actual mouse.
 static BOOL checkFollow(Class cls) {
@@ -69,6 +182,7 @@ static BOOL checkFollow(Class cls) {
     NSImageView *view;
     NSStatusItem *status;
     NSMenuItem *pauseItem;
+    NSArray<NSImage *> *pointerArt;
     NSImage *customPointer;
     PCUpdates *updates;
     NSTimer *timer;
@@ -127,15 +241,15 @@ static BOOL checkFollow(Class cls) {
 - (void)syncPointerMenu {
     for (NSMenuItem *item in pointersMenu.itemArray) {
         if (item.action!=@selector(choosePointer:)) continue;
-        if (item.tag==2) item.enabled=customPointer!=nil;
+        if (item.tag==6) item.enabled=customPointer!=nil;
         item.state=item.tag==pointerMode ? NSControlStateValueOn : NSControlStateValueOff;
     }
 }
 - (void)refresh {
     BOOL run=!paused && !sleeping && !inactive;
-    if (run && pointerMode==1) {
-        if (!fishArrow(fishImage())) pointerMode=0;
-    } else if (run && pointerMode==2 && customPointer) {
+    if (run && pointerMode>=1 && pointerMode<=5) {
+        if (!customArrow(pointerArt[pointerMode-1],CGPointMake(6,6))) pointerMode=0;
+    } else if (run && pointerMode==6 && customPointer) {
         if (!customArrow(customPointer,CGPointMake(4,4))) pointerMode=0;
     } else {
         customArrow(nil,CGPointZero);
@@ -166,12 +280,12 @@ static BOOL checkFollow(Class cls) {
     [self refresh];
 }
 - (void)selectPointerMode:(NSInteger)mode {
-    if (mode<0 || mode>2) mode=0;
-    if (mode==2 && !customPointer) mode=0;
+    if (mode<0 || mode>6) mode=0;
+    if (mode==6 && !customPointer) mode=0;
     pointerMode=mode;
     [self refresh];
     if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
-        [NSUserDefaults.standardUserDefaults setInteger:pointerMode forKey:@"PointerMode"];
+        [NSUserDefaults.standardUserDefaults setObject:pointerKeys()[pointerMode] forKey:@"PointerKey"];
         [NSUserDefaults.standardUserDefaults setBool:pointerMode==1 forKey:@"Fish"];
     }
 }
@@ -180,7 +294,7 @@ static BOOL checkFollow(Class cls) {
 }
 - (void)reloadCustomPointer {
     customPointer=[PCTiger customPointerImage];
-    if (pointerMode==2 && !customPointer) pointerMode=0;
+    if (pointerMode==6 && !customPointer) pointerMode=0;
     [self refresh];
 }
 - (void)companionCatalogChanged {
@@ -221,6 +335,8 @@ static BOOL checkFollow(Class cls) {
         [NSUserDefaults.standardUserDefaults setObject:pet.companionID forKey:@"Companion"];
         if ([PCTiger.catCoats containsObject:pet.class])
             [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(pet.class) forKey:@"CatCoat"];
+        if ([PCTiger.bunnyCoats containsObject:pet.class])
+            [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(pet.class) forKey:@"BunnyCoat"];
     }
     [self refresh];
 }
@@ -237,7 +353,7 @@ static BOOL checkFollow(Class cls) {
 }
 - (void)showConsole:(id)sender {
     if (!console) {
-        console=[[Studio alloc] initWithHost:self actions:actions fish:fishImage()];
+        console=[[Studio alloc] initWithHost:self actions:actions pointers:pointerArt];
         [console syncSize:size paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
     }
     [NSApp activate];
@@ -265,10 +381,19 @@ static BOOL checkFollow(Class cls) {
     [prefs registerDefaults:@{@"TigerSize":@1,@"Fish":@YES,@"SmartFollow":@YES}];
     size=[prefs integerForKey:@"TigerSize"];
     if (size<0 || size>2) size=1;
+    pointerArt=builtInPointers();
     customPointer=[PCTiger customPointerImage];
-    if ([prefs objectForKey:@"PointerMode"]) pointerMode=[prefs integerForKey:@"PointerMode"];
-    else pointerMode=[prefs boolForKey:@"Fish"] ? 1 : 0;
-    if (pointerMode<0 || pointerMode>2 || (pointerMode==2 && !customPointer)) pointerMode=0;
+    NSString *savedPointer=[prefs stringForKey:@"PointerKey"];
+    if (savedPointer) {
+        NSUInteger idx=[pointerKeys() indexOfObject:savedPointer];
+        pointerMode=idx==NSNotFound ? 0 : (NSInteger)idx;
+    } else if ([prefs objectForKey:@"PointerMode"]) {
+        NSInteger legacy=[prefs integerForKey:@"PointerMode"];
+        pointerMode=legacy==2 ? 6 : legacy==1 ? 1 : 0;
+    } else {
+        pointerMode=[prefs boolForKey:@"Fish"] ? 1 : 0;
+    }
+    if (pointerMode<0 || pointerMode>6 || (pointerMode==6 && !customPointer)) pointerMode=0;
     pet=selfTest ? [PCTiger new] : [PCTiger companionWithID:[prefs stringForKey:@"Companion"]];
     updates=[PCUpdates new];
     pet.smart=[prefs boolForKey:@"SmartFollow"];
@@ -299,8 +424,9 @@ static BOOL checkFollow(Class cls) {
     NSArray *names=[pet.class actionNames];
     for (NSUInteger i=0;i<names.count;i++)
         [actions addItemWithTitle:names[i] action:@selector(act:) keyEquivalent:@""].tag=i+12;
-    for (int i=0;i<3;i++) {
-        NSMenuItem *pm=[pointersMenu addItemWithTitle:@[@"系统箭头",@"小鱼干",@"自定义指针"][i]
+    NSArray *pointerNames=@[@"系统箭头",@"小鱼干",@"肉球爪",@"胡萝卜",@"毛线球",@"小骨头",@"自定义指针"];
+    for (int i=0;i<(int)pointerNames.count;i++) {
+        NSMenuItem *pm=[pointersMenu addItemWithTitle:pointerNames[i]
                                                action:@selector(choosePointer:) keyEquivalent:@""];
         pm.tag=i;
     }
@@ -386,8 +512,9 @@ static BOOL checkFollow(Class cls) {
             }
         }
         for (Class c in PCTiger.companions) ok=checkFollow(c) && ok;
+        for (NSImage *p in pointerArt) ok=ok && p.valid;
         [PCTiger cleanupTemporaryStorage];
-        printf("3 groups, 2 cat coats, 3 sizes, hover, 2 support images, custom pet+pointer import, 14 gestures, 420 frames, enable/close/reopen: %s\n",ok ? "OK" : "FAIL");
+        printf("6 groups, 9 built-in pets, 6 built-in pointers, custom pet+pointer import, 14 gestures, 420 frames: %s\n",ok ? "OK" : "FAIL");
         exit(ok ? 0 : 1);
     }
     [self refresh];

@@ -87,8 +87,9 @@ static void scene(NSRect r) {
     NSArray<Class> *roster;
     NSArray<NSDictionary *> *customList;
     PCTiger *activePet;
-    Class catCoat;
-    NSImage *fishIcon, *customCursorIcon;
+    Class catCoat, bunnyCoat;
+    NSArray<NSImage *> *pointerIcons;
+    NSImage *customCursorIcon;
     NSView *root,*page;
     NSImageView *portrait;
     NSView *shadow;
@@ -101,7 +102,7 @@ static void scene(NSRect r) {
     NSInteger gesture;
     NSMutableDictionary<NSString *,NSImage *> *thumbs;
 }
-- (instancetype)initWithHost:(id)owner actions:(NSMenu *)actions fish:(NSImage *)fish {
+- (instancetype)initWithHost:(id)owner actions:(NSMenu *)actions pointers:(NSArray<NSImage *> *)pointers {
     self=[super initWithContentRect:NSMakeRect(0,0,864,526)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
@@ -110,14 +111,19 @@ static void scene(NSRect r) {
     self.collectionBehavior=NSWindowCollectionBehaviorMoveToActiveSpace;
     self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
     self.backgroundColor=NSColor.whiteColor;
-    host=owner; actionMenu=actions; fishIcon=fish;
+    host=owner; actionMenu=actions; pointerIcons=pointers;
     thumbs=[NSMutableDictionary dictionary];
     NSMutableArray *groups=[PCTiger.companions mutableCopy];
     [groups removeObjectsInArray:PCTiger.catCoats];
+    [groups removeObjectsInArray:PCTiger.bunnyCoats];
     [groups insertObject:PCTiger.catCoats.firstObject atIndex:1];
+    [groups insertObject:PCTiger.bunnyCoats.firstObject atIndex:MIN((NSUInteger)4,groups.count)];
     roster=groups;
-    NSString *saved=[NSUserDefaults.standardUserDefaults stringForKey:@"CatCoat"];
-    catCoat=[saved isEqual:NSStringFromClass(PCTiger.catCoats.lastObject)] ? PCTiger.catCoats.lastObject : PCTiger.catCoats.firstObject;
+    NSString *savedCat=[NSUserDefaults.standardUserDefaults stringForKey:@"CatCoat"];
+    catCoat=PCTiger.catCoats.firstObject;
+    for (Class c in PCTiger.catCoats) if ([savedCat isEqual:NSStringFromClass(c)]) catCoat=c;
+    NSString *savedBunny=[NSUserDefaults.standardUserDefaults stringForKey:@"BunnyCoat"];
+    bunnyCoat=[savedBunny isEqual:NSStringFromClass(PCTiger.bunnyCoats.lastObject)] ? PCTiger.bunnyCoats.lastObject : PCTiger.bunnyCoats.firstObject;
     root=[[Surface alloc] initWithFrame:self.contentView.bounds]; self.contentView=root;
     NSView *sidebar=[[Surface alloc] initWithFrame:NSMakeRect(0,0,364,526)];
     sidebar.wantsLayer=YES; sidebar.layer.backgroundColor=color(0xfcfaf8).CGColor;
@@ -182,6 +188,7 @@ static void scene(NSRect r) {
     if (idx<(NSInteger)roster.count) {
         Class choice=roster[idx];
         if (choice==PCTiger.catCoats.firstObject) choice=catCoat;
+        else if (choice==PCTiger.bunnyCoats.firstObject) choice=bunnyCoat;
         NSString *cid=NSStringFromClass(choice);
         if (![cid isEqual:activePet.companionID]) [host selectCompanionID:cid];
         [self wave:nil];
@@ -226,7 +233,7 @@ static void scene(NSRect r) {
     }
 }
 - (void)pointer:(NSButton *)sender {
-    if (sender.tag==2 && !customCursorIcon) { [self importPointerSheet]; return; }
+    if (sender.tag==6 && !customCursorIcon) { [self importPointerSheet]; return; }
     if (pointerMode!=sender.tag) [host selectPointerMode:sender.tag];
 }
 - (void)importPointer:(id)sender { [self importPointerSheet]; }
@@ -246,13 +253,13 @@ static void scene(NSRect r) {
             return;
         }
         [self->host reloadCustomPointer];
-        [self->host selectPointerMode:2];
+        [self->host selectPointerMode:6];
     }];
 }
 - (void)clearCustomPointer:(id)sender {
     [PCTiger removeCustomPointer];
     [host reloadCustomPointer];
-    if (pointerMode==2) [host selectPointerMode:0];
+    if (pointerMode==6) [host selectPointerMode:0];
 }
 - (void)wave:(id)sender { [self preview:16]; }
 - (void)play:(NSButton *)sender { [self preview:sender.tag]; }
@@ -341,6 +348,7 @@ static void scene(NSRect r) {
    customPointer:(NSImage *)customPointer companion:(PCTiger *)companion {
     BOOL changed=selectedSize!=size || ![activePet.companionID isEqual:companion.companionID];
     if ([PCTiger.catCoats containsObject:companion.class]) catCoat=companion.class;
+    if ([PCTiger.bunnyCoats containsObject:companion.class]) bunnyCoat=companion.class;
     activePet=companion; selectedSize=size; stopped=paused;
     pointerMode=mode; customCursorIcon=customPointer;
     if (changed) [self stopPreview];
@@ -361,6 +369,11 @@ static void scene(NSRect r) {
     if (seg>=0 && seg<(NSInteger)PCTiger.catCoats.count)
         [host selectCompanionID:NSStringFromClass(PCTiger.catCoats[seg])];
 }
+- (void)changeBunnyCoat:(NSSegmentedControl *)sender {
+    NSInteger seg=sender.selectedSegment;
+    if (seg>=0 && seg<(NSInteger)PCTiger.bunnyCoats.count)
+        [host selectCompanionID:NSStringFromClass(PCTiger.bunnyCoats[seg])];
+}
 - (void)changeFollow:(NSSegmentedControl *)control {
     host.smartFollow=control.selectedSegment==0;
 }
@@ -368,11 +381,19 @@ static void scene(NSRect r) {
     heading(page,@"我的伙伴",0);
     if ([PCTiger.catCoats containsObject:activePet.class]) {
         NSTextField *label=[NSTextField labelWithString:@"花色"];
-        label.textColor=color(muted); label.frame=NSMakeRect(207,4,40,23); [page addSubview:label];
-        NSSegmentedControl *coat=[NSSegmentedControl segmentedControlWithLabels:@[@"黑白 · 芝麻",@"纯黑 · 墨团"]
+        label.textColor=color(muted); label.frame=NSMakeRect(166,4,36,23); [page addSubview:label];
+        NSSegmentedControl *coat=[NSSegmentedControl segmentedControlWithLabels:@[@"芝麻",@"墨团",@"橘宝"]
             trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeCoat:)];
-        coat.frame=NSMakeRect(241,-1,211,29);
+        coat.frame=NSMakeRect(202,-1,250,29);
         coat.selectedSegment=[PCTiger.catCoats indexOfObject:activePet.class];
+        [page addSubview:coat];
+    } else if ([PCTiger.bunnyCoats containsObject:activePet.class]) {
+        NSTextField *label=[NSTextField labelWithString:@"毛色"];
+        label.textColor=color(muted); label.frame=NSMakeRect(207,4,36,23); [page addSubview:label];
+        NSSegmentedControl *coat=[NSSegmentedControl segmentedControlWithLabels:@[@"雪白 · 团子",@"焦糖 · 奶糖"]
+            trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeBunnyCoat:)];
+        coat.frame=NSMakeRect(241,-1,211,29);
+        coat.selectedSegment=[PCTiger.bunnyCoats indexOfObject:activePet.class];
         [page addSubview:coat];
     } else if (activePet.customID.length) {
         button(page,NSMakeRect(344,-2,108,28),@"删除该角色",self,@selector(deleteCurrentCustom:),0,^(NSRect r){
@@ -384,10 +405,11 @@ static void scene(NSRect r) {
     customList=[PCTiger customCompanions];
     NSUInteger totalCards=roster.count+customList.count+1; // built-in + custom + import tile
     NSInteger cols=4;
-    CGFloat cardW=106, cardH=136, stepX=115, stepY=144;
+    CGFloat cardW=106, cardH=82, stepX=115, stepY=88;
     NSView *grid=page;
-    if (totalCards>4) {
-        NSScrollView *list=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,39,452,150)];
+    NSInteger activeRow=0;
+    if (totalCards>8) {
+        NSScrollView *list=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,36,452,172)];
         list.hasVerticalScroller=YES; list.drawsBackground=NO;
         NSInteger rows=(NSInteger)((totalCards+cols-1)/cols);
         grid=[[Surface alloc] initWithFrame:NSMakeRect(0,0,452,rows*stepY)];
@@ -395,17 +417,19 @@ static void scene(NSRect r) {
     }
     for (NSUInteger i=0;i<roster.count;i++) {
         BOOL cat=roster[i]==PCTiger.catCoats.firstObject;
-        Class c=cat ? catCoat : roster[i];
+        BOOL bunny=roster[i]==PCTiger.bunnyCoats.firstObject;
+        Class c=cat ? catCoat : bunny ? bunnyCoat : roster[i];
         BOOL chosen=!activePet.customID && c==activePet.class;
-        NSString *name=cat ? @"猫咪" : [c displayName];
-        NSImage *im=[self cachedPose:c pose:c==PCTiger.class ? 16 : 0 phase:M_PI_2 pixels:180];
-        CGFloat x=(i%cols)*stepX, y=(grid==page ? 39 : 0)+(i/cols)*stepY;
+        if (chosen) activeRow=(NSInteger)(i/cols);
+        NSString *name=cat ? @"猫咪" : bunny ? @"垂耳兔" : [c displayName];
+        NSImage *im=[self cachedPose:c pose:c==PCTiger.class ? 16 : 0 phase:M_PI_2 pixels:160];
+        CGFloat x=(i%cols)*stepX, y=(grid==page ? 36 : 0)+(i/cols)*stepY;
         button(grid,NSMakeRect(x,y,cardW,cardH),name,self,@selector(selectPet:),i,^(NSRect r){
-            box(r,14,chosen ? 0xf3864c : 0xf8f6f4);
-            if (chosen) box(NSInsetRect(r,2,2),12,0xfff5ec);
-            art(im,NSMakeRect(7,2,92,92));
-            centerText(name,r.size.width,103,14,NSFontWeightSemibold,ink);
-            if (chosen) symbol(@"checkmark.circle.fill",81,7,18,orange);
+            box(r,12,chosen ? 0xf3864c : 0xf8f6f4);
+            if (chosen) box(NSInsetRect(r,2,2),10,0xfff5ec);
+            art(im,NSMakeRect(24,2,58,58));
+            centerText(name,r.size.width,58,13,NSFontWeightSemibold,ink);
+            if (chosen) symbol(@"checkmark.circle.fill",84,6,16,orange);
         });
     }
     for (NSUInteger j=0;j<customList.count;j++) {
@@ -414,30 +438,32 @@ static void scene(NSRect r) {
         BOOL chosen=[activePet.customID isEqual:cid];
         NSString *tkey=[@"cthumb-" stringByAppendingString:cid];
         NSImage *im=thumbs[tkey];
-        if (!im) { im=[PCTiger customThumbnail:cid pixels:180]; if (im) thumbs[tkey]=im; }
+        if (!im) { im=[PCTiger customThumbnail:cid pixels:160]; if (im) thumbs[tkey]=im; }
         NSUInteger slot=roster.count+j;
-        CGFloat x=(slot%cols)*stepX, y=(grid==page ? 39 : 0)+(slot/cols)*stepY;
+        if (chosen) activeRow=(NSInteger)(slot/cols);
+        CGFloat x=(slot%cols)*stepX, y=(grid==page ? 36 : 0)+(slot/cols)*stepY;
         button(grid,NSMakeRect(x,y,cardW,cardH),name,self,@selector(selectPet:),slot,^(NSRect r){
-            box(r,14,chosen ? 0xf3864c : 0xf8f6f4);
-            if (chosen) box(NSInsetRect(r,2,2),12,0xfff5ec);
-            if (im) art(im,NSMakeRect(7,2,92,92));
-            centerText(name,r.size.width,103,13,NSFontWeightSemibold,ink);
-            if (chosen) symbol(@"checkmark.circle.fill",81,7,18,orange);
+            box(r,12,chosen ? 0xf3864c : 0xf8f6f4);
+            if (chosen) box(NSInsetRect(r,2,2),10,0xfff5ec);
+            if (im) art(im,NSMakeRect(24,2,58,58));
+            centerText(name,r.size.width,58,12,NSFontWeightSemibold,ink);
+            if (chosen) symbol(@"checkmark.circle.fill",84,6,16,orange);
         });
     }
     NSUInteger addSlot=roster.count+customList.count;
-    CGFloat addX=(addSlot%cols)*stepX, addY=(grid==page ? 39 : 0)+(addSlot/cols)*stepY;
+    CGFloat addX=(addSlot%cols)*stepX, addY=(grid==page ? 36 : 0)+(addSlot/cols)*stepY;
     Tile *addBtn=button(grid,NSMakeRect(addX,addY,cardW,cardH),@"导入角色",self,@selector(importCompanion:),0,^(NSRect r){
-        box(r,14,0xf8f6f4);
-        symbol(@"plus.circle.fill",33,31,40,orange);
-        centerText(@"导入角色",r.size.width,103,13,NSFontWeightSemibold,orange);
+        box(r,12,0xf8f6f4);
+        symbol(@"plus.circle.fill",38,14,30,orange);
+        centerText(@"导入角色",r.size.width,58,12,NSFontWeightSemibold,orange);
     });
     addBtn.toolTip=@"导入本地 PNG / GIF / WebP / JPG 作为自定义伙伴";
-    heading(page,@"常用动作",206);
-    button(page,NSMakeRect(352,202,100,32),@"全部动作",self,@selector(changeTab:),1,^(NSRect r){
+    if (grid!=page && activeRow>=2) [grid scrollPoint:NSMakePoint(0,(activeRow-1)*stepY)];
+    heading(page,@"常用动作",217);
+    button(page,NSMakeRect(352,213,100,32),@"全部动作",self,@selector(changeTab:),1,^(NSRect r){
         text(@"全部动作",25,7,13,NSFontWeightMedium,orange); symbol(@"chevron.right",82,10,12,orange);
     });
-    for (int i=0;i<4;i++) [self actionCard:[activePet.class favorites][i].integerValue rect:NSMakeRect(i*116,244,104,121)];
+    for (int i=0;i<4;i++) [self actionCard:[activePet.class favorites][i].integerValue rect:NSMakeRect(i*116,251,104,114)];
     NSTextField *label=[NSTextField labelWithString:@"陪伴方式"];
     label.frame=NSMakeRect(0,383,78,22); label.font=[NSFont boldSystemFontOfSize:14]; [page addSubview:label];
     NSSegmentedControl *mode=[NSSegmentedControl segmentedControlWithLabels:@[@"智能陪伴",@"贴身跟随"]
@@ -452,39 +478,42 @@ static void scene(NSRect r) {
 }
 - (void)pointers {
     heading(page,@"选择指针",0);
-    for (int i=0;i<3;i++) {
+    NSArray<NSString *> *titles=@[@"系统箭头",@"小鱼干",@"肉球爪",@"胡萝卜",@"毛线球",@"小骨头",
+                                  customCursorIcon ? @"自定义指针" : @"导入指针"];
+    for (int i=0;i<7;i++) {
         BOOL chosen=pointerMode==i;
-        NSString *title=i==0 ? @"系统箭头" : i==1 ? @"小鱼干" : (customCursorIcon ? @"自定义指针" : @"导入指针");
-        NSImage *im=i==1 ? fishIcon : i==2 ? customCursorIcon : nil;
-        button(page,NSMakeRect(i*154,42,144,162),title,self,@selector(pointer:),i,^(NSRect r){
-            box(r,16,chosen ? 0xf3864c : 0xf8f6f4);
-            if (chosen) { box(NSInsetRect(r,2,2),14,0xfff5ec); symbol(@"checkmark.circle.fill",112,11,21,orange); }
+        NSString *title=titles[i];
+        NSImage *im=(i>=1 && i<=5 && i-1<(int)pointerIcons.count) ? pointerIcons[i-1] : (i==6 ? customCursorIcon : nil);
+        CGFloat x=(i%4)*115, y=40+(i/4)*112;
+        button(page,NSMakeRect(x,y,106,102),title,self,@selector(pointer:),i,^(NSRect r){
+            box(r,14,chosen ? 0xf3864c : 0xf8f6f4);
+            if (chosen) { box(NSInsetRect(r,2,2),12,0xfff5ec); symbol(@"checkmark.circle.fill",81,7,18,orange); }
             if (i==0) {
-                symbol(@"cursorarrow",44,36,56,0x252328);
+                symbol(@"cursorarrow",31,18,44,0x252328);
             } else if (im) {
-                CGFloat f=64/MAX(1,MAX(im.size.width,im.size.height));
+                CGFloat f=46/MAX(1,MAX(im.size.width,im.size.height));
                 CGFloat w=im.size.width*f, h=im.size.height*f;
-                art(im,NSMakeRect(72-w/2,64-h/2,w,h));
+                art(im,NSMakeRect(53-w/2,40-h/2,w,h));
             } else {
-                symbol(@"photo.badge.plus",46,38,52,orange);
+                symbol(@"photo.badge.plus",33,20,40,orange);
             }
-            centerText(title,r.size.width,119,14,NSFontWeightSemibold,i==2 && !im ? orange : ink);
+            centerText(title,r.size.width,72,13,NSFontWeightSemibold,i==6 && !im ? orange : ink);
         });
     }
-    button(page,NSMakeRect(0,222,customCursorIcon ? 290 : 452,42),@"导入自定义指针图片…",self,@selector(importPointer:),0,^(NSRect r){
+    button(page,NSMakeRect(0,274,customCursorIcon ? 290 : 452,42),@"导入自定义指针图片…",self,@selector(importPointer:),0,^(NSRect r){
         box(r,11,peach);
         symbol(@"photo.badge.plus",16,12,18,orange);
         text(self->customCursorIcon ? @"更换自定义指针图片…" : @"导入自定义指针图片…",44,12,14,NSFontWeightSemibold,orange);
     });
     if (customCursorIcon) {
-        button(page,NSMakeRect(302,222,150,42),@"清除自定义指针",self,@selector(clearCustomPointer:),0,^(NSRect r){
+        button(page,NSMakeRect(302,274,150,42),@"清除自定义指针",self,@selector(clearCustomPointer:),0,^(NSRect r){
             box(r,11,0xf8f6f4);
             symbol(@"trash",16,13,16,muted);
             text(@"清除指针",42,12,14,NSFontWeightMedium,muted);
         });
     }
-    NSTextField *hint=[NSTextField wrappingLabelWithString:@"小鱼干与自定义指针的点击热点均位于图标左上角（支持透明 PNG / WebP / JPG）。暂停陪伴或正常退出软件时，会自动恢复之前的系统箭头。"];
-    hint.frame=NSMakeRect(2,282,448,68); hint.textColor=color(muted); [page addSubview:hint];
+    NSTextField *hint=[NSTextField wrappingLabelWithString:@"内置 5 款趣味指针及自定义指针（支持透明 PNG / WebP / JPG），点击热点均位于左上角尖端。暂停陪伴或正常退出时自动恢复系统箭头。"];
+    hint.frame=NSMakeRect(2,330,448,68); hint.textColor=color(muted); [page addSubview:hint];
 }
 - (void)repository:(id)sender {
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/YZLSHAKE/TigerCursor"]];
@@ -602,7 +631,8 @@ static void scene(NSRect r) {
         }
         for (int i=12;i<=25;i++) ok=ok && [c pose:i phase:M_PI_2 pixels:144].valid;
     }
-    ok=ok && roster.count==3 && activePet.class==PCTiger.catCoats.lastObject;
+    ok=ok && roster.count==6 && activePet.class==PCTiger.bunnyCoats.lastObject;
+    [host selectCompanionID:NSStringFromClass(PCTiger.catCoats.lastObject)];
     for (NSView *v in page.subviews) {
         if (![v isKindOfClass:NSSegmentedControl.class] || [(NSControl *)v action]!=@selector(changeCoat:)) continue;
         NSSegmentedControl *selector=(NSSegmentedControl *)v;
