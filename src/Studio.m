@@ -95,7 +95,10 @@ static void scene(NSRect r) {
     NSView *shadow;
     Tile *stage;
     PCTiger *previewPet;
+    NSSlider *outlineSlider,*shadowSlider;
+    NSTextField *outlineReadout,*shadowReadout;
     NSInteger tab,selectedSize,pointerMode;
+    double outlineWidth,shadowStrength;
     BOOL stopped;
     CADisplayLink *animation;
     CFTimeInterval started;
@@ -129,11 +132,10 @@ static void scene(NSRect r) {
     sidebar.wantsLayer=YES; sidebar.layer.backgroundColor=color(0xfcfaf8).CGColor;
     [root addSubview:sidebar];
     __weak Studio *weak=self;
-    stage=button(sidebar,NSMakeRect(20,20,324,268),@"移动鼠标预览，点击互动",self,@selector(wave:),0,^(NSRect r){ scene(r); });
-    portrait=[[NSImageView alloc] initWithFrame:NSMakeRect(72,40,220,220)];
+    stage=button(sidebar,NSMakeRect(20,14,324,228),@"移动鼠标预览，点击互动",self,@selector(wave:),0,^(NSRect r){ scene(r); });
+    portrait=[[NSImageView alloc] initWithFrame:NSMakeRect(153,99,58,58)];
     portrait.imageScaling=NSImageScaleProportionallyUpOrDown;
-    shadow=[NSView new]; shadow.wantsLayer=YES;
-    shadow.layer.backgroundColor=[color(0xc78b52) colorWithAlphaComponent:.21].CGColor;
+    shadow=[NSView new]; shadow.hidden=YES;
     [sidebar addSubview:shadow];
     [sidebar addSubview:portrait];
     Tile *hover=button(sidebar,stage.frame,@"互动",self,@selector(wave:),0,^(NSRect r){});
@@ -141,24 +143,54 @@ static void scene(NSRect r) {
         options:NSTrackingMouseEnteredAndExited|NSTrackingMouseMoved|NSTrackingActiveAlways
         owner:self userInfo:nil]];
     self.acceptsMouseMovedEvents=YES;
-    button(sidebar,NSMakeRect(22,299,320,72),@"伙伴状态",self,@selector(wave:),0,^(NSRect r){
+    button(sidebar,NSMakeRect(22,248,320,60),@"伙伴状态",self,@selector(wave:),0,^(NSRect r){
         Studio *s=weak; if (!s || !s->activePet) return;
-        text(s->activePet.companionName,0,3,22,NSFontWeightBold,ink);
-        box(NSMakeRect(236,5,84,24),12,s->stopped ? 0xeeeae6 : 0xe5f3e9);
-        text(s->stopped ? @"●  已暂停" : @"●  陪伴中",249,9,12,NSFontWeightMedium,s->stopped ? muted:0x30754e);
-        text(s->activePet.companionTagline,0,40,13,NSFontWeightRegular,muted);
+        text(s->activePet.companionName,0,2,20,NSFontWeightBold,ink);
+        box(NSMakeRect(236,3,84,23),11,s->stopped ? 0xeeeae6 : 0xe5f3e9);
+        text(s->stopped ? @"●  已暂停" : @"●  陪伴中",249,7,12,NSFontWeightMedium,s->stopped ? muted:0x30754e);
+        text(s->activePet.companionTagline,0,33,13,NSFontWeightRegular,muted);
     });
     NSTextField *sizeLabel=[NSTextField labelWithString:@"伙伴大小"];
-    sizeLabel.frame=NSMakeRect(23,391,80,22); sizeLabel.textColor=color(ink); sizeLabel.font=[NSFont boldSystemFontOfSize:14];
+    sizeLabel.frame=NSMakeRect(23,322,80,22); sizeLabel.textColor=color(ink); sizeLabel.font=[NSFont boldSystemFontOfSize:14];
     [sidebar addSubview:sizeLabel];
     for (int i=0;i<3;i++) {
         NSString *name=@[@"小号",@"中号",@"大号"][i];
-        button(sidebar,NSMakeRect(109+i*80,382,74,36),name,self,@selector(resizePet:),i,^(NSRect r){
+        button(sidebar,NSMakeRect(109+i*80,315,74,32),name,self,@selector(resizePet:),i,^(NSRect r){
             Studio *s=weak; BOOL on=s && s->selectedSize==i;
             box(r,10,on ? peach : 0xf1eeeb);
-            text(name,23,9,13,NSFontWeightSemibold,on ? orange : ink);
+            centerText(name,r.size.width,7,13,NSFontWeightSemibold,on ? orange : ink);
         });
     }
+    NSTextField *olLabel=[NSTextField labelWithString:@"角色描边"];
+    olLabel.frame=NSMakeRect(23,364,74,22); olLabel.textColor=color(ink); olLabel.font=[NSFont boldSystemFontOfSize:14];
+    [sidebar addSubview:olLabel];
+    outlineSlider=[NSSlider sliderWithValue:0.35 minValue:0.0 maxValue:1.0 target:self action:@selector(slideOutline:)];
+    outlineSlider.frame=NSMakeRect(102,361,190,26);
+    outlineSlider.continuous=YES;
+    outlineSlider.toolTip=@"滑动调节角色外轮廓描边粗细（最左关闭，最右超粗）";
+    [sidebar addSubview:outlineSlider];
+    outlineReadout=[NSTextField labelWithString:@"35%"];
+    outlineReadout.frame=NSMakeRect(296,365,48,20);
+    outlineReadout.alignment=NSTextAlignmentRight;
+    outlineReadout.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
+    outlineReadout.textColor=color(orange);
+    [sidebar addSubview:outlineReadout];
+
+    NSTextField *shLabel=[NSTextField labelWithString:@"角色阴影"];
+    shLabel.frame=NSMakeRect(23,404,74,22); shLabel.textColor=color(ink); shLabel.font=[NSFont boldSystemFontOfSize:14];
+    [sidebar addSubview:shLabel];
+    shadowSlider=[NSSlider sliderWithValue:0.65 minValue:0.0 maxValue:1.0 target:self action:@selector(slideShadow:)];
+    shadowSlider.frame=NSMakeRect(102,401,190,26);
+    shadowSlider.continuous=YES;
+    shadowSlider.toolTip=@"滑动调节角色脚底落地阴影深浅（最左关闭，最右最浓）";
+    [sidebar addSubview:shadowSlider];
+    shadowReadout=[NSTextField labelWithString:@"65%"];
+    shadowReadout.frame=NSMakeRect(296,405,48,20);
+    shadowReadout.alignment=NSTextAlignmentRight;
+    shadowReadout.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightSemibold];
+    shadowReadout.textColor=color(orange);
+    [sidebar addSubview:shadowReadout];
+
     Tile *done=button(sidebar,NSMakeRect(20,456,324,50),@"启用并回到桌面",self,@selector(enable:),0,^(NSRect r){
         box(r,14,orange); symbol(@"desktopcomputer",86,15,20,0xffffff);
         text(@"启用并回到桌面",117,14,16,NSFontWeightSemibold,0xffffff);
@@ -183,6 +215,35 @@ static void scene(NSRect r) {
     tab=item.tag; [self reload];
 }
 - (void)resizePet:(NSButton *)sender { [host selectSize:sender.tag]; }
+- (void)updateReadout:(NSTextField *)field value:(double)w {
+    int pct=(int)llround(w*100.0);
+    field.stringValue=pct<=0 ? @"无" : [NSString stringWithFormat:@"%d%%",pct];
+    field.textColor=color(pct<=0 ? muted : orange);
+}
+- (void)slideOutline:(NSSlider *)sender {
+    double val=sender.doubleValue;
+    if (val<0.02) { val=0.0; sender.doubleValue=0.0; }
+    BOOL dragging=NSApp.currentEvent.type==NSEventTypeLeftMouseDragged;
+    outlineWidth=val;
+    [self updateReadout:outlineReadout value:val];
+    [host selectOutlineWidth:val liveOnly:dragging];
+    if (dragging) {
+        [thumbs removeAllObjects];
+        portrait.image=[activePet renderPose:0 phase:0 pixels:320];
+    }
+}
+- (void)slideShadow:(NSSlider *)sender {
+    double val=sender.doubleValue;
+    if (val<0.02) { val=0.0; sender.doubleValue=0.0; }
+    BOOL dragging=NSApp.currentEvent.type==NSEventTypeLeftMouseDragged;
+    shadowStrength=val;
+    [self updateReadout:shadowReadout value:val];
+    [host selectShadowStrength:val liveOnly:dragging];
+    if (dragging) {
+        [thumbs removeAllObjects];
+        portrait.image=[activePet renderPose:0 phase:0 pixels:320];
+    }
+}
 - (void)selectPet:(NSButton *)sender {
     NSInteger idx=sender.tag;
     if (idx<(NSInteger)roster.count) {
@@ -292,9 +353,10 @@ static void scene(NSRect r) {
 - (void)stopPreview {
     [animation invalidate]; animation=nil; gesture=0;
     NSInteger idx=MAX(0,MIN(2,selectedSize));
-    CGFloat side=(CGFloat[]){126,175,220}[idx];
-    [self place:NSMakeRect(182-side/2,235-side*.87,side,side)];
-    portrait.image=[self cachedPoseForPet:activePet pose:0 phase:0 pixels:320];
+    // Exact 1:1 actual desktop screen sizes (小 42pt / 中 58pt / 大 76pt)
+    CGFloat side=(CGFloat[]){42,58,76}[idx];
+    [self place:NSMakeRect(182-side/2,128-side/2,side,side)];
+    portrait.image=[self cachedPoseForPet:activePet pose:0 phase:0 pixels:220];
     previewPet=nil;
 }
 - (void)startPreview {
@@ -303,8 +365,13 @@ static void scene(NSRect r) {
     [animation addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 - (void)preview:(NSInteger)pose {
-    [self stopPreview];
+    [animation invalidate]; animation=nil;
+    previewPet=nil;
+    NSInteger idx=MAX(0,MIN(2,selectedSize));
+    CGFloat side=(CGFloat[]){42,58,76}[idx];
+    [self place:NSMakeRect(182-side/2,128-side/2,side,side)];
     gesture=pose; started=CACurrentMediaTime();
+    portrait.image=[activePet renderPose:pose phase:0 pixels:220];
     [self startPreview];
 }
 - (void)mouseEntered:(NSEvent *)event { [self mouseMoved:event]; }
@@ -344,13 +411,20 @@ static void scene(NSRect r) {
     portrait.image=[activePet renderPose:gesture phase:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? M_PI_2 : M_PI*t pixels:288];
 }
 - (void)windowWillClose:(NSNotification *)n { [self stopPreview]; }
-- (void)syncSize:(NSInteger)size paused:(BOOL)paused pointerMode:(NSInteger)mode
+- (void)syncSize:(NSInteger)size outlineWidth:(double)ow shadowStrength:(double)sh
+          paused:(BOOL)paused pointerMode:(NSInteger)mode
    customPointer:(NSImage *)customPointer companion:(PCTiger *)companion {
-    BOOL changed=selectedSize!=size || ![activePet.companionID isEqual:companion.companionID];
+    BOOL visChanged=fabs(outlineWidth-ow)>1e-4 || fabs(shadowStrength-sh)>1e-4;
+    BOOL changed=visChanged || selectedSize!=size || ![activePet.companionID isEqual:companion.companionID];
     if ([PCTiger.catCoats containsObject:companion.class]) catCoat=companion.class;
     if ([PCTiger.bunnyCoats containsObject:companion.class]) bunnyCoat=companion.class;
-    activePet=companion; selectedSize=size; stopped=paused;
+    activePet=companion; selectedSize=size; outlineWidth=ow; shadowStrength=sh; stopped=paused;
     pointerMode=mode; customCursorIcon=customPointer;
+    outlineSlider.doubleValue=ow;
+    [self updateReadout:outlineReadout value:ow];
+    shadowSlider.doubleValue=sh;
+    [self updateReadout:shadowReadout value:sh];
+    if (visChanged) [thumbs removeAllObjects];
     if (changed) [self stopPreview];
     [self reload];
 }
@@ -641,6 +715,16 @@ static void scene(NSRect r) {
         break;
     }
     ok=ok && activePet.class==PCTiger.catCoats.firstObject;
+    // Verify continuous outline widths & shadow strengths render cleanly and restore defaults
+    double origOutline=outlineWidth, origShadow=shadowStrength;
+    double samples[]={0.0, 0.35, 0.70, 1.0};
+    for (int i=0;i<4;i++) {
+        [host selectOutlineWidth:samples[i] liveOnly:NO];
+        [host selectShadowStrength:samples[i] liveOnly:NO];
+        ok=ok && fabs(outlineWidth-samples[i])<1e-3 && fabs(shadowStrength-samples[i])<1e-3 && portrait.image.valid;
+    }
+    [host selectOutlineWidth:origOutline liveOnly:NO];
+    [host selectShadowStrength:origShadow liveOnly:NO];
     [host selectCompanionID:initialID]; [host selectSize:originalSize];
     [self preview:16];
     return ok && animation!=nil;

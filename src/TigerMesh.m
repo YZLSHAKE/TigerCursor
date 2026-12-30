@@ -6,6 +6,21 @@ typedef simd_float3 V;
 typedef struct { float *depth; uint32_t *pixel; int n,minX,maxX,minY,maxY; float cs,sn,bob,tiltSin,tiltCos,pitchSin,pitchCos; V offset; BOOL animal; } Scene;
 enum { gold=0xFFC656, light=0xFFE093, cream=0xFFF1DA, brown=0x914826, ink=0x382328,
        navy=0x423965, dark=0x383444, skin=0xFFE4D3, pink=0xFFAC9A, gray=0x746676 };
+static double gOutlineWidth = 0.35;
+void TigerSetOutlineWidth(double width) {
+    gOutlineWidth = width < 0.0 ? 0.0 : (width > 1.0 ? 1.0 : width);
+}
+double TigerOutlineWidth(void) {
+    return gOutlineWidth;
+}
+static double gShadowStrength = 0.65;
+void TigerSetShadowStrength(double strength) {
+    gShadowStrength = strength < 0.0 ? 0.0 : (strength > 1.0 ? 1.0 : strength);
+}
+double TigerShadowStrength(void) {
+    return gShadowStrength;
+}
+
 static V project(Scene *s,V v) {
     if(s->animal && s->pitchCos) {
         float y=v.y*s->pitchCos+v.z*s->pitchSin;
@@ -14,9 +29,11 @@ static V project(Scene *s,V v) {
         float y=v.y-1.86f;
         v=P(v.x*s->tiltCos-y*s->tiltSin,1.86f+v.x*s->tiltSin+y*s->tiltCos,v.z);
     }
-    float x=v.x*s->cs+v.z*s->sn, z=v.z*s->cs-v.x*s->sn, y=v.y-1.88+s->bob;
+    float x=v.x*s->cs+v.z*s->sn, z=v.z*s->cs-v.x*s->sn, y=v.y-1.88+s->bob+0.14f*(float)gShadowStrength;
     if(s->animal) {x+=s->offset.x; y+=s->offset.y; z+=s->offset.z;}
-    return P(s->n*(.5f+x*.214f),s->n*(.5f-(.891f*y-.454f*z)*.214f),.454f*y+.891f*z);
+    // Reserve clean border margin as outline/shadow grows so 100% max values never clip canvas edges
+    float sc=0.214f*(1.f-0.095f*(float)gOutlineWidth-0.03f*(float)gShadowStrength);
+    return P(s->n*(.5f+x*sc),s->n*(.5f-(.891f*y-.454f*z)*sc),.454f*y+.891f*z);
 }
 static uint32_t shade(int c,float l) {
     int r=(c>>16)*l,g=(c>>8&255)*l,b=(c&255)*l;
@@ -554,7 +571,10 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
     float groom=act==23 ? fminf(1,reach*1.65f) : 0;
     float lick=groom*MAX(0,-cosf(6*phase));
     float jump=act==14 ? .32*reach : 0;
-    s->bob=lift*.074+jump;
+    // Sit down smoothly whenever squinting (act==15 打盹 or act==17 眯眼) — zero 1-frame snap!
+    float sit=(act==15) ? fminf(1.f,reach*2.2f) : (act==17 ? fminf(1.f,reach*1.55f) : 0.f);
+    float patTap=(act==13) ? reach*reach : 0.f;
+    s->bob=lift*.074+jump-0.54f*sit-0.06f*patTap;
     ball(s,P(0,1.37,0),.49,.54,.34,gold);
     ball(s,P(0,1.37,.17),.32,.47,.22,dark);
     ball(s,P(0,.96,0),.49,.26,.34,dark);
@@ -566,8 +586,13 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
     for (int sign=-1;sign<=1;sign+=2){
         float f=sign, step=f*swing, rise=run*MAX(0,f*cosf(phase));
         linkPart(s,P(.29*f,1.75,.26),P(.055*f,1.48,.416),.028,gold);
-        V hip=P(f*.235,.92,0), knee=P(f*.24,.61+.17*rise,.32*step+.09*rise);
-        V foot=P(f*.24,.245+.26*rise-s->bob+jump,.56*step);
+        V hip=P(f*.235,.92,0);
+        V standKnee=P(f*.24,.61+.17*rise,.32*step+.09*rise);
+        V standFoot=P(f*.24,.245+.26*rise-lift*.074f,.56*step);
+        V sitKnee=P(f*.38,.86,.44);
+        V sitFoot=P(f*.46,.78,.86);
+        V knee=standKnee+(sitKnee-standKnee)*sit;
+        V foot=standFoot+(sitFoot-standFoot)*sit;
         linkPart(s,hip,knee,.17,skin);linkPart(s,hip,.45f*hip+.55f*knee,.205,dark);
         if(sign==1) {
             linkPart(s,.33f*hip+.67f*knee,.18f*hip+.82f*knee,.18,ink);
@@ -577,30 +602,37 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         ball(s,foot+P(0,0,.066),.20,.195,.275,navy);
         ball(s,foot+P(0,-.115,.07),.202,.09,.276,cream);
         for(int t=-1;t<=1;t+=2) linkPart(s,foot+P(-.086,.083+t*.05,.263),foot+P(.086,.083-t*.05,.263),.021,gold);
-        V shoulder=P(.42*f,1.60,0), elbow=P(.60*f,1.29,-.23*step);
-        V paw=P(.67*f,1.05+.28*fabsf(step),.15-.58*step);
+        V shoulder=P(.42*f,1.60,0);
+        V paw=P(.66*f,1.06+.26*fabsf(step),.15-.54*step);
         if(act==12) paw=P(.46*f,1.40+.10*f*reach,.89+.12*reach);
-        if(act==13 && sign==-1) paw+=P(.2,.42,1.12)*reach;
+        if(act==13 && sign==-1) {
+            // Silky-smooth C1 downward-forward pat with natural chibi stubby arm (no elbow joint)
+            V tapPaw=P(-.46f,.96f,.42f);
+            paw=paw+(tapPaw-paw)*patTap;
+        }
         if(act==16 && sign==1) {
-            elbow+=P(.35,.28,.28)*reach;
             paw+=wave(phase);
         }
         if(act==18) {
-            elbow+=P(.36*f,.47,.21)*reach;
-            paw+=P(.64*f,1.33,.24)*reach;
+            paw+=P(.56*f,1.25,.24)*reach;
         }
         if(act==19 || act==20) {
             float a=(act==19 ? 1 : -1)*phase*2;
-            paw+=P(.26*f,.5+.37*f*sinf(a),.44+.32*f*cosf(a))*reach;
+            paw+=P(.24*f,.48+.34*f*sinf(a),.42+.30*f*cosf(a))*reach;
         }
-        if(act==14) {elbow+=P(.27*f,.35,.38)*reach;paw+=P(.45*f,.97,.5)*reach;}
+        if(act==14) { paw+=P(.42*f,.94,.48)*reach; }
         if(act==23 && sign==-1) {
-            elbow+=P(.17,.12,.52)*groom;
-            paw+=P(.49,.50+.044*lick,.89)*groom;
+            paw+=P(.48,.50+.044*lick,.86)*groom;
         }
-        if(act==15) paw=P(.29*f,1.32,.65);
-        linkPart(s,shoulder,elbow,.155,gold);linkPart(s,elbow,paw,.126,dark);
-        ball(s,elbow,.14,.14,.14,dark);ball(s,paw,.241,.235,.205,gold);
+        if(sit>0.01f) {
+            V lapPaw=P(.32*f,1.08,.60);
+            paw=paw+(lapPaw-paw)*sit;
+        }
+        // Smooth jointless single-piece chibi arm sleeve directly from shoulder to paw
+        V cuff=shoulder*0.42f+paw*0.58f;
+        linkPart(s,shoulder,cuff,.152f,gold);
+        linkPart(s,cuff,paw,.134f,dark);
+        ball(s,paw,.241,.235,.205,gold);
         ball(s,paw+P(0,0,.04),.221,.21,.181,ink);
         ball(s,paw+P(0,-.035,.219),.105,.086,.037,gold);
         for(int j=-1;j<2;j++) ball(s,paw+P(j*.11,.127-.056*abs(j),.19),.052,.053,.045,light);
@@ -612,7 +644,7 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         float angle=.31f*reach*(.8f+.2f*sinf(3*phase));
         s->tiltSin=sinf(angle); s->tiltCos=cosf(angle);
     }
-    float h=2.55-.105*groom-.055*lick+.035*lift-(act==15?.23:0)+(act==18?.10:act==13?-.12:0)*reach;
+    float h=2.55-.105*groom-.055*lick+.035*lift-.14f*sit+(act==18?.10:act==13?-.12:0)*reach;
     ball(s,P(0,h,-.12),1.095,1.04,.95,gold);
     ball(s,P(0,h-.165,.275),.925,.802,.735,skin);
     if(lick>.02) ball(s,P(-.056,h-.46-.059*lick,1.03),.075,.098*lick,.052,0xEB7783);
@@ -650,7 +682,7 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
             {P(.71*f,h-.70,.64),.11,.11,cream},{P(.57*f,h-.75,.73),.002,.002,cream}};
         sweep(s,cheek,8,P(0,0,1),12);
         float ex=.354*f;
-        if(act==15 || act==14 || act==17 || lick>.5 || (act==18 && reach>.45)) {
+        if((act==15 && sit>.35f) || act==14 || (act==17 && sit>.35f) || lick>.5 || (act==18 && reach>.45)) {
             for(int j=0;j<6;j++) {
                 float a=j/6.f,b=(j+1)/6.f;
                 linkPart(s,cheekPoint(ex-.145+.29*a,-.19+.055*sin(a*M_PI),h,.018),
@@ -685,6 +717,172 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         {P(-.23,h+1.42,-.04),.05,.055,light},{P(-.34,h+1.28,-.04),.002,.002,gold}};
     sweep(s,curl,6,P(0,0,1),10);
 }
+static void drawGroundShadow(uint32_t *pixel, int n, int kind, float bob, float cs, float sn) {
+    if (gShadowStrength <= 0.005) return;
+    // Adjustable soft ground-plane contact shadow scaling from subtle (1%) to bold wide drop shadow (100%).
+    float sh=(float)gShadowStrength;
+    float sc=0.214f*(1.f-0.095f*(float)gOutlineWidth-0.03f*sh);
+    float gx=kind ? -0.10f*sn : 0.f;
+    float gz=kind ? -0.10f*cs : 0.f;
+    float gy=(kind ? 0.10f : 0.04f)-1.88f+0.14f*sh;
+    float cx=n*(.5f+gx*sc);
+    float olPad=(gOutlineWidth>0.005) ? (float)n*(0.003f+0.020f*(float)gOutlineWidth) : 0.f;
+    float cy=n*(.5f-(.891f*gy-.454f*gz)*sc)+olPad;
+    float lift=fmaxf(0.f,bob-(kind?.05f:.02f));
+    float sitBoost=fmaxf(0.f,-bob)*0.24f;
+    float scale=1.f/(1.f+lift*.75f);
+    // Dramatic size & opacity range so 100% max shadow is big, rich, and unmistakable!
+    float rx=n*(kind?.23f:.21f)*(0.65f+1.25f*sh)*(scale+sitBoost)+olPad*.45f;
+    float ry=n*(kind?.092f:.085f)*(0.65f+1.45f*sh)*(scale+sitBoost*0.6f)+olPad*.30f;
+    // Clamp softly inside canvas boundaries so even huge 100% shadows fade smoothly to 0 before any border!
+    float maxRx=fminf(cx, (float)(n-1)-cx)/1.38f;
+    float maxRy=fminf(cy, (float)(n-1)-cy)/1.38f;
+    rx=fminf(rx, fmaxf(4.f, maxRx));
+    ry=fminf(ry, fmaxf(3.f, maxRy));
+    float peak=fminf(0.88f, (0.24f+0.64f*sh)*scale);
+    int x0=MAX(0,(int)floorf(cx-rx*1.38f)), x1=MIN(n-1,(int)ceilf(cx+rx*1.38f));
+    int y0=MAX(0,(int)floorf(cy-ry*1.38f)), y1=MIN(n-1,(int)ceilf(cy+ry*1.38f));
+    float invRx=1.f/fmaxf(1.f,rx), invRy=1.f/fmaxf(1.f,ry);
+    for(int y=y0;y<=y1;y++){
+        float dy=(y+.5f-cy)*invRy, dy2=dy*dy;
+        uint32_t *pr=pixel+y*n;
+        for(int x=x0;x<=x1;x++){
+            if(pr[x]) continue;
+            float dx=(x+.5f-cx)*invRx;
+            float d2=dx*dx+dy2;
+            if(d2>=1.90f) continue;
+            float edgeTaper=fminf(1.f,(1.90f-d2)/0.65f);
+            float a=peak*expf(-1.45f*d2)*edgeTaper;
+            if(a<.004f) continue;
+            uint32_t ia=(uint32_t)(a*255.f+.5f);
+            // Rich soft charcoal-brown shadow (#18100D) premultiplied RGBA (little-endian ABGR)
+            uint32_t r=(0x18*ia)/255u, g=(0x10*ia)/255u, b=(0x0D*ia)/255u;
+            pr[x]=(ia<<24)|(b<<16)|(g<<8)|r;
+        }
+    }
+}
+
+// Exact O(N) 1D squared Euclidean distance transform (Felzenszwalb & Huttenlocher)
+static void edt1d(const float *f, float *d, int *v, float *z, int n) {
+    int k = 0;
+    v[0] = 0;
+    z[0] = -1e20f;
+    z[1] = 1e20f;
+    for (int q = 1; q < n; q++) {
+        float fq = f[q];
+        float s;
+        while (1) {
+            int vk = v[k];
+            s = ((fq + (float)(q * q)) - (f[vk] + (float)(vk * vk))) / (float)(2 * (q - vk));
+            if (s > z[k]) break;
+            if (--k < 0) { k = 0; break; }
+        }
+        if (k == 0 && s <= z[0]) {
+            v[0] = q;
+            z[0] = -1e20f;
+            z[1] = 1e20f;
+        } else {
+            k++;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = 1e20f;
+        }
+    }
+    k = 0;
+    for (int q = 0; q < n; q++) {
+        while (z[k + 1] < (float)q) k++;
+        int diff = q - v[k];
+        d[q] = (float)(diff * diff) + f[v[k]];
+    }
+}
+
+static void applyOutlinePass(const Scene *s, int n, double width) {
+    if (width <= 0.005 || s->minX > s->maxX || s->minY > s->maxY) return;
+    // 1) Crisp internal depth-contour ink lines scaling smoothly with width
+    int edge = MAX(1, (int)roundf((float)n * (0.0055f + 0.013f * (float)width)));
+    int y0 = MAX(edge, s->minY - edge), y1 = MIN(n - 1 - edge, s->maxY + edge);
+    int x0 = MAX(edge, s->minX - edge), x1 = MIN(n - 1 - edge, s->maxX + edge);
+    int rowOff = edge * n;
+    uint32_t outline = shade(ink, .94f);
+    for (int y = y0; y <= y1; y++) {
+        const float *dr = s->depth + y * n;
+        uint32_t *pr = s->pixel + y * n;
+        for (int x = x0; x <= x1; x++) {
+            float z = dr[x];
+            if (z < -50.f) continue;
+            float near = fmaxf(fmaxf(dr[x - edge], dr[x + edge]), fmaxf(dr[x - rowOff], dr[x + rowOff]));
+            if (edge > 1) {
+                float near1 = fmaxf(fmaxf(dr[x - 1], dr[x + 1]), fmaxf(dr[x - n], dr[x + n]));
+                near = fmaxf(near, near1);
+            }
+            if (near - z > .29f) pr[x] = outline;
+        }
+    }
+    // 2) Smooth circular anti-aliased outer silhouette outline via O(N^2) exact 2D EDT
+    // Scales smoothly from thin (~1px) at 1% up to bold sticker (~17px at 288px / ~7px at 116px) at 100%!
+    float outerR = fmaxf(1.0f, (float)n * (0.006f + 0.052f * (float)width));
+    int ir = (int)ceilf(outerR + 1.0f);
+    int oy0 = MAX(0, s->minY - ir), oy1 = MIN(n - 1, s->maxY + ir);
+    int ox0 = MAX(0, s->minX - ir), ox1 = MIN(n - 1, s->maxX + ir);
+    int bw = ox1 - ox0 + 1, bh = oy1 - oy0 + 1;
+    if (bw <= 0 || bh <= 0) return;
+
+    const float inf = 1e6f;
+    float *colD2 = malloc((size_t)bw * bh * sizeof(float));
+    float *rowOut = malloc((size_t)bw * sizeof(float));
+    int *v = malloc((size_t)bw * sizeof(int));
+    float *z = malloc((size_t)(bw + 1) * sizeof(float));
+    if (!colD2 || !rowOut || !v || !z) {
+        free(colD2); free(rowOut); free(v); free(z);
+        return;
+    }
+    // Pass 1: 1D vertical squared distance to foreground in O(bw*bh)
+    for (int bx = 0; bx < bw; bx++) {
+        int gx = ox0 + bx;
+        int dist = 100000;
+        for (int by = 0; by < bh; by++) {
+            if (s->depth[(oy0 + by) * n + gx] > -50.f) dist = 0;
+            else if (dist < 100000) dist++;
+            colD2[by * bw + bx] = dist < 100000 ? (float)(dist * dist) : inf;
+        }
+        dist = 100000;
+        for (int by = bh - 1; by >= 0; by--) {
+            if (s->depth[(oy0 + by) * n + gx] > -50.f) dist = 0;
+            else if (dist < 100000) dist++;
+            if (dist < 100000) {
+                float d2 = (float)(dist * dist);
+                if (d2 < colD2[by * bw + bx]) colD2[by * bw + bx] = d2;
+            }
+        }
+    }
+    // Pass 2: 1D horizontal exact parabolic EDT + anti-aliased warm-brown ink paint
+    float maxD2 = (outerR + 0.6f) * (outerR + 0.6f);
+    const uint32_t baseR = 0x32, baseG = 0x1D, baseB = 0x16;
+    for (int by = 0; by < bh; by++) {
+        edt1d(colD2 + by * bw, rowOut, v, z, bw);
+        int gy = oy0 + by;
+        const float *dr = s->depth + gy * n;
+        uint32_t *pr = s->pixel + gy * n;
+        for (int bx = 0; bx < bw; bx++) {
+            int gx = ox0 + bx;
+            if (dr[gx] > -50.f) continue; // inside silhouette
+            float d2 = rowOut[bx];
+            if (d2 <= maxD2) {
+                float dist = sqrtf(d2);
+                float cov = fminf(1.f, fmaxf(0.f, outerR + 0.55f - dist));
+                uint32_t ia = (uint32_t)(cov * 255.f + 0.5f);
+                if (ia > 0) {
+                    uint32_t r = (baseR * ia) / 255u;
+                    uint32_t g = (baseG * ia) / 255u;
+                    uint32_t b = (baseB * ia) / 255u;
+                    pr[gx] = (ia << 24) | (b << 16) | (g << 8) | r;
+                }
+            }
+        }
+    }
+    free(colD2); free(rowOut); free(v); free(z);
+}
+
 NSImage *TigerRenderLook(int kind, double yaw,double headYaw,const TigerTail *motion,double phase,double run,int act,int n){
     NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:n pixelsHigh:n
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:n*4 bitsPerPixel:32];
@@ -711,10 +909,12 @@ NSImage *TigerRenderLook(int kind, double yaw,double headYaw,const TigerTail *mo
     // A single unoutlined pose and its Z buffer suffice for all tail-only
     // frames (both idle sway and spring settle) at any desktop or stage size.
     static NSMutableData *base;
-    static double bodyAngle,headAngle;
+    static double bodyAngle,headAngle,baseOutline,baseShadow;
     static int baseMinX,baseMaxX,baseMinY,baseMaxY;
+    float bob=0;
     BOOL reuse=!kind && motion && !run && (!act || act==21) && n<=288 && onMain;
-    if (reuse && base.length==2*bytes && bodyAngle==yaw && headAngle==headYaw) {
+    if (reuse && base.length==2*bytes && bodyAngle==yaw && headAngle==headYaw &&
+        fabs(baseOutline-gOutlineWidth)<1e-4 && fabs(baseShadow-gShadowStrength)<1e-4) {
         memcpy(s.depth,base.bytes,bytes);
         memcpy(s.pixel,(const char *)base.bytes+bytes,bytes);
         s.minX=baseMinX; s.maxX=baseMaxX;
@@ -728,34 +928,21 @@ NSImage *TigerRenderLook(int kind, double yaw,double headYaw,const TigerTail *mo
         Scene body=s;
         if(kind) animal(&body,phase,run,act,headYaw,motion,kind);
         else model(&body,phase,run,act,headYaw,motion,reuse);
+        bob=body.bob;
         s.minX=body.minX; s.maxX=body.maxX;
         s.minY=body.minY; s.maxY=body.maxY;
         if (reuse) {
             if (base.length!=2*bytes) base=[NSMutableData dataWithLength:2*bytes];
             memcpy(base.mutableBytes,s.depth,bytes);
             memcpy((char *)base.mutableBytes+bytes,s.pixel,bytes);
-            bodyAngle=yaw; headAngle=headYaw;
+            bodyAngle=yaw; headAngle=headYaw; baseOutline=gOutlineWidth; baseShadow=gShadowStrength;
             baseMinX=s.minX; baseMaxX=s.maxX;
             baseMinY=s.minY; baseMaxY=s.maxY;
         }
     }
     if (reuse) tigerTail(&s,phase,run,act,motion);
-    int edge=MAX(1,n/122);
-    if (s.minX<=s.maxX && s.minY<=s.maxY) {
-        int y0=MAX(edge,s.minY-edge), y1=MIN(n-1-edge,s.maxY+edge);
-        int x0=MAX(edge,s.minX-edge), x1=MIN(n-1-edge,s.maxX+edge);
-        int rowOff=edge*n;
-        uint32_t outline=shade(ink,.96f);
-        for(int y=y0;y<=y1;y++){
-            const float *dr=s.depth+y*n;
-            uint32_t *pr=s.pixel+y*n;
-            for(int x=x0;x<=x1;x++){
-                float z=dr[x];
-                float near=fmaxf(fmaxf(dr[x-edge],dr[x+edge]),fmaxf(dr[x-rowOff],dr[x+rowOff]));
-                if(near-z>.29f) pr[x]=outline;
-            }
-        }
-    }
+    applyOutlinePass(&s, n, gOutlineWidth);
+    drawGroundShadow(s.pixel,n,kind,bob,s.cs,s.sn);
     if (!onMain) free(depth);
     NSImage *image=[[NSImage alloc] initWithSize:NSMakeSize(n,n)];
     [image addRepresentation:rep];

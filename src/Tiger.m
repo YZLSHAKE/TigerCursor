@@ -60,6 +60,17 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
     NSGraphicsContext.currentContext.imageInterpolation=NSImageInterpolationHigh;
+    // Adjustable soft grounded contact shadow under custom imported sprites too
+    double shStr=TigerShadowStrength();
+    if (shStr>0.005) {
+        double lift=fmax(0.0,ty);
+        double shScale=1.0/(1.0+lift*2.2);
+        CGFloat srx=pixels*(0.19+0.26*shStr)*shScale, sry=pixels*(0.06+0.12*shStr)*shScale;
+        NSRect shRect=NSMakeRect(pixels*(0.5+tx)-srx,pixels*0.16-sry,srx*2,sry*2);
+        NSGradient *shGrad=[[NSGradient alloc] initWithStartingColor:[NSColor colorWithSRGBRed:.09 green:.06 blue:.05 alpha:fmin(0.88,(0.24+0.64*shStr)*shScale)*alpha]
+                                                         endingColor:[NSColor colorWithSRGBRed:.09 green:.06 blue:.05 alpha:0]];
+        [shGrad drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:shRect] relativeCenterPosition:NSZeroPoint];
+    }
     NSAffineTransform *xf=[NSAffineTransform transform];
     [xf translateXBy:pixels*(.5+tx) yBy:pixels*(.5+ty)];
     if (angle) [xf rotateByRadians:angle];
@@ -67,8 +78,28 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     [xf concat];
     NSSize s=src.size;
     CGFloat maxDim=MAX(1,MAX(s.width,s.height));
-    CGFloat fit=(pixels*.78)/maxDim;
+    double ow=TigerOutlineWidth();
+    CGFloat fit=(pixels*(0.78-0.08*ow))/maxDim;
     CGFloat w=s.width*fit, h=s.height*fit;
+    if (ow>0.005) {
+        CGFloat rad=(1.2+11.5*ow)*(pixels/220.0);
+        NSImage *tint=[[NSImage alloc] initWithSize:NSMakeSize(MAX(1,ceil(w)),MAX(1,ceil(h)))];
+        [tint lockFocus];
+        [src drawInRect:NSMakeRect(0,0,w,h) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+        [[NSColor colorWithSRGBRed:0x32/255. green:0x1D/255. blue:0x16/255. alpha:1] setFill];
+        NSRectFillUsingOperation(NSMakeRect(0,0,w,h),NSCompositingOperationSourceIn);
+        [tint unlockFocus];
+        int rings=rad>6 ? 2 : 1;
+        int steps=rad>6 ? 16 : 10;
+        for (int rg=1;rg<=rings;rg++) {
+            CGFloat rr=rad*rg/rings;
+            for (int k=0;k<steps;k++) {
+                double ang=k*(2*M_PI/steps);
+                [tint drawInRect:NSMakeRect(-w/2+cos(ang)*rr,-h/2+sin(ang)*rr,w,h)
+                        fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:alpha];
+            }
+        }
+    }
     [src drawInRect:NSMakeRect(-w/2,-h/2,w,h) fromRect:NSZeroRect
           operation:NSCompositingOperationSourceOver fraction:alpha];
     [NSGraphicsContext restoreGraphicsState];
@@ -87,6 +118,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     double _gait,_yaw,_bodyYaw,_lastYaw,_lastBodyYaw,_phase,_lastRender,_lastStride,_pace,_gestureStart,_duration;
     NSImage *_still,*_pose;
     int _stillPixels;
+    double _stillOutline,_lastOutline,_stillShadow,_lastShadow;
     NSInteger _lastPose;
     BOOL _faceLeft;
     CFTimeInterval _followAfter;
@@ -104,7 +136,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
 + (int)kind { return 0; }
 + (int)coat { return self.kind; }
 + (NSArray *)actionNames {
-    return @[@"双爪拖拽",@"拍爪",@"欢呼跳跃",@"打盹",@"挥手",@"眨眼",@"伸懒腰",@"向上划爪",@"向下划爪",@"摇尾巴",@"歪头",@"舔爪子",@"左耳轻抖",@"右耳轻抖"];
+    return @[@"双爪拖拽",@"拍爪",@"欢呼跳跃",@"打盹",@"挥手",@"眯眼",@"伸懒腰",@"向上划爪",@"向下划爪",@"摇尾巴",@"歪头",@"舔爪子",@"左耳轻抖",@"右耳轻抖"];
 }
 + (NSArray *)favorites { return @[@16,@22,@23,@21]; }
 + (NSString *)displayName { return @"橘福福"; }
@@ -125,7 +157,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     if (gesture==16) return 1.18;
     if (gesture==24 || gesture==25) return .55;
     if (gesture>=21) return gesture==23 ? 1.85 : 1.45;
-    return gesture==13 ? .34 : gesture==17 ? .16 : gesture==18 || gesture==15 ? 1.2 : .6;
+    return gesture==13 ? .48 : gesture==17 ? .95 : gesture==18 || gesture==15 ? 1.2 : .6;
 }
 
 + (void)useTemporaryStorageForTest {
@@ -270,9 +302,12 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
 - (BOOL)isAnimatedCustom { return NO; }
 - (BOOL)faceLeft { return _faceLeft; }
 - (NSImage *)stillForPixels:(int)pixels {
-    if (!_still || _stillPixels!=pixels) {
+    double ow=TigerOutlineWidth(), sh=TigerShadowStrength();
+    if (!_still || _stillPixels!=pixels || fabs(_stillOutline-ow)>1e-4 || fabs(_stillShadow-sh)>1e-4) {
         _still=[self renderPose:0 phase:0 pixels:pixels];
         _stillPixels=pixels;
+        _stillOutline=ow;
+        _stillShadow=sh;
     }
     return _still;
 }
@@ -294,7 +329,8 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
        reset:(BOOL)reset buttons:(NSUInteger)buttons scroll:(NSInteger)scroll
         drag:(BOOL)drag size:(NSInteger)size reduced:(BOOL)reduced {
     size=MAX(0,MIN(2,size));
-    CGFloat side=_stage ? (CGFloat[]){126,175,220}[size] : (CGFloat[]){42,58,76}[size];
+    // Preview stage uses exact 1:1 desktop screen sizes (42 / 58 / 76 pt) so users see true actual size!
+    CGFloat side=(CGFloat[]){42,58,76}[size];
     CGFloat half=side/2;
     int kind=self.class.kind;
     BOOL relaxed=_smart && !_stage;
@@ -431,7 +467,8 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     }
     // Bridge sparse mouse events, then settle both feet before sleeping.
     _running=moving || (_running && !reduced && now-_lastStride<.13);
-    if (relaxed && hypot(vx,vy)>gap+side) { buttons=0; scroll=0; drag=NO; }
+    // Keep click & scroll gestures responsive even in smart-follow mode!
+    if (relaxed && hypot(vx,vy)>gap+side) { drag=NO; }
     BOOL input=jumping || moving || turning || drag || buttons || scroll;
     if (input || reduced) {
         if (_idleGesture) _until=0;
@@ -473,12 +510,12 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     else _tailSway=YES;
     _last=now;
     int pose=jumping ? 26 : drag ? 12 : now<_until ? (int)_gesture : now-_active>18 ? 15 : 0;
-    BOOL curling=kind && pose==15 && now>=_until && rest<18.65 && !reduced;
+    BOOL curling=pose==15 && now>=_until && rest<18.65 && !reduced;
     if (kind) {
         double speed=moving && !reduced ? _pace : 0;
         _gait+=fmax(-dt*5,fmin(dt*7,speed-_gait));
     }
-    BOOL gesture=pose && (pose!=15 || (kind && now<_until)) && !reduced;
+    BOOL gesture=pose && (pose!=15 || now<_until) && !reduced;
     BOOL animate=(_running || _gait>.001) && !reduced;
     NSInteger key=pose ? pose : animate ? 1 : 0;
     double interval=_idleGesture ? .041 : 0;
@@ -487,12 +524,16 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     BOOL animCustom=self.isAnimatedCustom && !reduced;
     BOOL angleChanged=reduced && (fabs(remainder(_yaw-_lastYaw,2*M_PI))>.005 ||
                                   fabs(remainder(_bodyYaw-_lastBodyYaw,2*M_PI))>.005);
+    double ow=TigerOutlineWidth(), sh=TigerShadowStrength();
+    BOOL visualChanged=fabs(_lastOutline-ow)>1e-4 || fabs(_lastShadow-sh)>1e-4;
     int pixels=_stage ? 288 : (int)fmax(96,side*2);
-    if (!_pose || reset || _lastPose!=key || wasSwaying!=_tailSway || angleChanged ||
+    if (!_pose || reset || visualChanged || _lastPose!=key || wasSwaying!=_tailSway || angleChanged ||
         (_tailSway && now-_lastRender>=.045) || (wasSwinging && !_tail.active) ||
         (animCustom && now-_lastRender>=.033) ||
         ((animate || gesture || curling || turning || _tail.active) && now-_lastRender>=interval)) {
         _lastPose=key;
+        _lastOutline=ow;
+        _lastShadow=sh;
         _lastRender=now;
         _lastYaw=_yaw;
         _lastBodyYaw=_bodyYaw;

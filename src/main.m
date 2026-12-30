@@ -1,4 +1,5 @@
 #import "Studio.h"
+#import "TigerMesh.h"
 #import "Fish.h"
 #import "Update.h"
 
@@ -178,7 +179,7 @@ static BOOL checkFollow(Class cls) {
     PCTiger *pet;
     NSPanel *panel;
     Studio *console;
-    NSMenu *sizes,*actions,*pointersMenu;
+    NSMenu *sizes,*outlines,*shadows,*actions,*pointersMenu;
     NSImageView *view;
     NSStatusItem *status;
     NSMenuItem *pauseItem;
@@ -188,12 +189,13 @@ static BOOL checkFollow(Class cls) {
     NSTimer *timer;
     CADisplayLink *displayLink;
     double lastTick;
+    double outlineWidth,shadowStrength;
     NSInteger size,wheel,pointerMode;
-    NSUInteger down;
-    NSPoint last;
+    NSUInteger down,pendingButtons;
+    NSPoint last,dragOrigin;
     NSRect display;
     BOOL paused,sleeping,inactive,reset,drag;
-    id monitor;
+    id monitor,localMonitor;
 }
 - (void)rate:(NSInteger)hz {
     if (hz==60) {
@@ -224,15 +226,19 @@ static BOOL checkFollow(Class cls) {
     if (!NSEqualRects(display,screen.frame)) { display=screen.frame; reset=YES; }
     NSPoint local=NSMakePoint(mouse.x-NSMinX(display),NSMaxY(display)-mouse.y);
     NSUInteger pressed=NSEvent.pressedMouseButtons&7;
-    if (!(pressed&1)) drag=NO;
-    else if ((down&1) && !NSEqualPoints(last,mouse)) drag=YES;
     double now=CACurrentMediaTime();
-    BOOL input=!NSEqualPoints(last,mouse) || pressed!=down || wheel;
+    NSUInteger edgeClick=pressed&~down;
+    NSUInteger clicked=edgeClick|pendingButtons;
+    pendingButtons=0;
+    if (clicked&1) dragOrigin=mouse;
+    if (!(pressed&1)) drag=NO;
+    else if (!drag && hypot(mouse.x-dragOrigin.x,mouse.y-dragOrigin.y)>=10.0) drag=YES;
+    BOOL input=!NSEqualPoints(last,mouse) || pressed!=down || clicked || wheel;
     if (input || reset) lastTick=now;
     BOOL idle=[pet step:now point:local bounds:display reset:reset
-                buttons:pressed&~down scroll:wheel drag:drag size:size
+                buttons:clicked scroll:wheel drag:drag size:size
                 reduced:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
-    reset=NO; wheel=0; last=mouse; down=pressed;
+    reset=NO; wheel=0; last=mouse; down=pressed|clicked;
     if (view.image!=pet.picture) view.image=pet.picture;
     if (!NSEqualRects(panel.frame,pet.rect)) [panel setFrame:pet.rect display:NO];
     if (!panel.visible) [panel orderFrontRegardless];
@@ -255,7 +261,7 @@ static BOOL checkFollow(Class cls) {
         customArrow(nil,CGPointZero);
     }
     [self syncPointerMenu];
-    [console syncSize:size paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
+    [console syncSize:size outlineWidth:outlineWidth shadowStrength:shadowStrength paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
     if (!run) {
         [timer invalidate]; timer=nil;
         [displayLink invalidate]; displayLink=nil;
@@ -325,6 +331,52 @@ static BOOL checkFollow(Class cls) {
     index=MAX(0,MIN(2,index));
     [self resize:[sizes itemAtIndex:index]];
 }
+- (void)chooseOutline:(NSMenuItem *)item {
+    static const double presets[]={0.0, 0.25, 0.50, 1.0};
+    NSInteger idx=MAX(0,MIN(3,item.tag));
+    [self selectOutlineWidth:presets[idx] liveOnly:NO];
+}
+- (void)syncOutlineMenu {
+    static const double presets[]={0.0, 0.25, 0.50, 1.0};
+    for (NSMenuItem *m in outlines.itemArray) {
+        NSInteger idx=MAX(0,MIN(3,m.tag));
+        m.state=fabs(outlineWidth-presets[idx])<0.06 ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
+- (void)selectOutlineWidth:(double)width liveOnly:(BOOL)liveOnly {
+    outlineWidth=fmax(0.0,fmin(1.0,width));
+    TigerSetOutlineWidth(outlineWidth);
+    [self syncOutlineMenu];
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"])
+        [NSUserDefaults.standardUserDefaults setDouble:outlineWidth forKey:@"TigerOutlineWidth"];
+    if (!paused && !sleeping && !inactive && panel.visible) [self tick:nil];
+    if (!liveOnly) {
+        [console syncSize:size outlineWidth:outlineWidth shadowStrength:shadowStrength paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
+    }
+}
+- (void)chooseShadow:(NSMenuItem *)item {
+    static const double presets[]={0.0, 0.35, 0.65, 1.0};
+    NSInteger idx=MAX(0,MIN(3,item.tag));
+    [self selectShadowStrength:presets[idx] liveOnly:NO];
+}
+- (void)syncShadowMenu {
+    static const double presets[]={0.0, 0.35, 0.65, 1.0};
+    for (NSMenuItem *m in shadows.itemArray) {
+        NSInteger idx=MAX(0,MIN(3,m.tag));
+        m.state=fabs(shadowStrength-presets[idx])<0.06 ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
+- (void)selectShadowStrength:(double)strength liveOnly:(BOOL)liveOnly {
+    shadowStrength=fmax(0.0,fmin(1.0,strength));
+    TigerSetShadowStrength(shadowStrength);
+    [self syncShadowMenu];
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"])
+        [NSUserDefaults.standardUserDefaults setDouble:shadowStrength forKey:@"TigerShadowStrength"];
+    if (!paused && !sleeping && !inactive && panel.visible) [self tick:nil];
+    if (!liveOnly) {
+        [console syncSize:size outlineWidth:outlineWidth shadowStrength:shadowStrength paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
+    }
+}
 - (void)selectCompanionID:(NSString *)companionID {
     BOOL smart=pet.smart;
     pet=[PCTiger companionWithID:companionID];
@@ -354,7 +406,7 @@ static BOOL checkFollow(Class cls) {
 - (void)showConsole:(id)sender {
     if (!console) {
         console=[[Studio alloc] initWithHost:self actions:actions pointers:pointerArt];
-        [console syncSize:size paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
+        [console syncSize:size outlineWidth:outlineWidth shadowStrength:shadowStrength paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
     }
     [NSApp activate];
     [console makeKeyAndOrderFront:nil];
@@ -378,9 +430,15 @@ static BOOL checkFollow(Class cls) {
     BOOL selfTest=[NSProcessInfo.processInfo.arguments containsObject:@"--self-test"];
     if (selfTest) [PCTiger useTemporaryStorageForTest];
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
-    [prefs registerDefaults:@{@"TigerSize":@1,@"Fish":@YES,@"SmartFollow":@YES}];
+    [prefs registerDefaults:@{@"TigerSize":@1,@"TigerOutlineWidth":@0.35,@"TigerShadowStrength":@0.65,@"Fish":@YES,@"SmartFollow":@YES}];
     size=[prefs integerForKey:@"TigerSize"];
     if (size<0 || size>2) size=1;
+    outlineWidth=[prefs doubleForKey:@"TigerOutlineWidth"];
+    if (outlineWidth<0.0 || outlineWidth>1.0) outlineWidth=0.35;
+    TigerSetOutlineWidth(outlineWidth);
+    shadowStrength=[prefs doubleForKey:@"TigerShadowStrength"];
+    if (shadowStrength<0.0 || shadowStrength>1.0) shadowStrength=0.65;
+    TigerSetShadowStrength(shadowStrength);
     pointerArt=builtInPointers();
     customPointer=[PCTiger customPointerImage];
     NSString *savedPointer=[prefs stringForKey:@"PointerKey"];
@@ -412,8 +470,10 @@ static BOOL checkFollow(Class cls) {
     status.button.toolTip=@"TigerCursor · 桌面伙伴";
     [menu addItemWithTitle:@"打开控制台…" action:@selector(showConsole:) keyEquivalent:@""];
     [menu addItem:NSMenuItem.separatorItem];
-    sizes=[NSMenu new]; actions=[NSMenu new]; pointersMenu=[NSMenu new];
+    sizes=[NSMenu new]; outlines=[NSMenu new]; shadows=[NSMenu new]; actions=[NSMenu new]; pointersMenu=[NSMenu new];
     [menu addItemWithTitle:@"体型" action:nil keyEquivalent:@""].submenu=sizes;
+    [menu addItemWithTitle:@"描边" action:nil keyEquivalent:@""].submenu=outlines;
+    [menu addItemWithTitle:@"阴影" action:nil keyEquivalent:@""].submenu=shadows;
     [menu addItemWithTitle:@"动作" action:nil keyEquivalent:@""].submenu=actions;
     [menu addItemWithTitle:@"指针" action:nil keyEquivalent:@""].submenu=pointersMenu;
     [menu addItemWithTitle:@"导入自定义角色…" action:@selector(importCompanionMenu:) keyEquivalent:@""];
@@ -421,6 +481,16 @@ static BOOL checkFollow(Class cls) {
         NSMenuItem *m=[sizes addItemWithTitle:@[@"小 · 42 pt",@"中 · 58 pt",@"大 · 76 pt"][i] action:@selector(resize:) keyEquivalent:@""];
         m.tag=i; m.state=i==size;
     }
+    for (int i=0;i<4;i++) {
+        NSMenuItem *m=[outlines addItemWithTitle:@[@"无描边 (0%)",@"细描边 (25%)",@"标准描边 (50%)",@"超粗描边 (100%)"][i] action:@selector(chooseOutline:) keyEquivalent:@""];
+        m.tag=i;
+    }
+    [self syncOutlineMenu];
+    for (int i=0;i<4;i++) {
+        NSMenuItem *m=[shadows addItemWithTitle:@[@"无阴影 (0%)",@"柔和阴影 (35%)",@"标准阴影 (65%)",@"浓郁阴影 (100%)"][i] action:@selector(chooseShadow:) keyEquivalent:@""];
+        m.tag=i;
+    }
+    [self syncShadowMenu];
     NSArray *names=[pet.class actionNames];
     for (NSUInteger i=0;i<names.count;i++)
         [actions addItemWithTitle:names[i] action:@selector(act:) keyEquivalent:@""].tag=i+12;
@@ -440,7 +510,7 @@ static BOOL checkFollow(Class cls) {
     [menu addItemWithTitle:@"检查更新…" action:@selector(check:) keyEquivalent:@""];
     [menu addItemWithTitle:@"退出 TigerCursor" action:@selector(terminate:) keyEquivalent:@"q"];
     status.menu=menu;
-    for (NSMenu *list in @[menu,sizes,actions,pointersMenu])
+    for (NSMenu *list in @[menu,sizes,outlines,shadows,actions,pointersMenu])
         for (NSMenuItem *m in list.itemArray) if (m.action && m.action!=@selector(terminate:)) m.target=self;
     for (NSString *name in @[NSWorkspaceWillSleepNotification,NSWorkspaceDidWakeNotification,
         NSWorkspaceScreensDidSleepNotification,NSWorkspaceScreensDidWakeNotification,
@@ -449,13 +519,24 @@ static BOOL checkFollow(Class cls) {
     NSEventMask wakeMask=NSEventMaskScrollWheel|NSEventMaskMouseMoved|
         NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown|NSEventMaskOtherMouseDown|
         NSEventMaskLeftMouseDragged|NSEventMaskRightMouseDragged|NSEventMaskOtherMouseDragged;
-    monitor=[NSEvent addGlobalMonitorForEventsMatchingMask:wakeMask handler:^(NSEvent *event) {
-        if (event.type==NSEventTypeScrollWheel) {
+    void (^handleEvent)(NSEvent *) = ^(NSEvent *event) {
+        if (event.type==NSEventTypeLeftMouseDown) self->pendingButtons|=1;
+        else if (event.type==NSEventTypeRightMouseDown) self->pendingButtons|=2;
+        else if (event.type==NSEventTypeOtherMouseDown) self->pendingButtons|=4;
+        else if (event.type==NSEventTypeScrollWheel) {
             if (event.momentumPhase!=NSEventPhaseNone) return;
             CGFloat delta=event.scrollingDeltaY ?: event.scrollingDeltaX;
             if (delta) self->wheel=delta>0 ? 1 : -1;
         }
-        if (self->timer && self->panel.visible) [self rate:60];
+        if (self->panel.visible) {
+            if (self->pendingButtons || self->wheel) [self tick:nil];
+            if (self->timer) [self rate:60];
+        }
+    };
+    monitor=[NSEvent addGlobalMonitorForEventsMatchingMask:wakeMask handler:handleEvent];
+    localMonitor=[NSEvent addLocalMonitorForEventsMatchingMask:wakeMask handler:^NSEvent *(NSEvent *event) {
+        handleEvent(event);
+        return event;
     }];
     if (selfTest) {
         pointerMode=0;
@@ -523,6 +604,7 @@ static BOOL checkFollow(Class cls) {
 - (void)applicationWillTerminate:(NSNotification *)note {
     [displayLink invalidate]; [timer invalidate]; [updates stop]; fishArrow(nil);
     if (monitor) [NSEvent removeMonitor:monitor];
+    if (localMonitor) [NSEvent removeMonitor:localMonitor];
 }
 @end
 
