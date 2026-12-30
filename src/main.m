@@ -65,15 +65,16 @@ static BOOL checkFollow(Class cls) {
     PCTiger *pet;
     NSPanel *panel;
     Studio *console;
-    NSMenu *sizes,*actions;
+    NSMenu *sizes,*actions,*pointersMenu;
     NSImageView *view;
     NSStatusItem *status;
-    NSMenuItem *pauseItem,*fishItem;
+    NSMenuItem *pauseItem;
+    NSImage *customPointer;
     PCUpdates *updates;
     NSTimer *timer;
     CADisplayLink *displayLink;
     double lastTick;
-    NSInteger size,wheel;
+    NSInteger size,wheel,pointerMode;
     NSUInteger down;
     NSPoint last;
     NSRect display;
@@ -123,12 +124,24 @@ static BOOL checkFollow(Class cls) {
     if (!panel.visible) [panel orderFrontRegardless];
     [self rate:idle && now-lastTick>.24 ? (pet.idleGesture || pet.tailSway ? 21 : 12) : 60];
 }
+- (void)syncPointerMenu {
+    for (NSMenuItem *item in pointersMenu.itemArray) {
+        if (item.action!=@selector(choosePointer:)) continue;
+        if (item.tag==2) item.enabled=customPointer!=nil;
+        item.state=item.tag==pointerMode ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
 - (void)refresh {
     BOOL run=!paused && !sleeping && !inactive;
-    if (run && fishItem.state==NSControlStateValueOn) {
-        if (!fishArrow(fishImage())) fishItem.state=NSControlStateValueOff;
-    } else fishArrow(nil);
-    [console syncSize:size paused:paused fish:fishItem.state companion:pet.class];
+    if (run && pointerMode==1) {
+        if (!fishArrow(fishImage())) pointerMode=0;
+    } else if (run && pointerMode==2 && customPointer) {
+        if (!customArrow(customPointer,CGPointMake(4,4))) pointerMode=0;
+    } else {
+        customArrow(nil,CGPointZero);
+    }
+    [self syncPointerMenu];
+    [console syncSize:size paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
     if (!run) {
         [timer invalidate]; timer=nil;
         [displayLink invalidate]; displayLink=nil;
@@ -152,11 +165,34 @@ static BOOL checkFollow(Class cls) {
     pauseItem.title=paused ? @"恢复陪伴" : @"暂停陪伴";
     [self refresh];
 }
-- (void)fish:(id)sender {
-    fishItem.state=!fishItem.state;
+- (void)selectPointerMode:(NSInteger)mode {
+    if (mode<0 || mode>2) mode=0;
+    if (mode==2 && !customPointer) mode=0;
+    pointerMode=mode;
     [self refresh];
-    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"])
-        [NSUserDefaults.standardUserDefaults setBool:fishItem.state forKey:@"Fish"];
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
+        [NSUserDefaults.standardUserDefaults setInteger:pointerMode forKey:@"PointerMode"];
+        [NSUserDefaults.standardUserDefaults setBool:pointerMode==1 forKey:@"Fish"];
+    }
+}
+- (void)choosePointer:(NSMenuItem *)item {
+    [self selectPointerMode:item.tag];
+}
+- (void)reloadCustomPointer {
+    customPointer=[PCTiger customPointerImage];
+    if (pointerMode==2 && !customPointer) pointerMode=0;
+    [self refresh];
+}
+- (void)companionCatalogChanged {
+    [self refresh];
+}
+- (void)importCompanionMenu:(id)sender {
+    [self showConsole:nil];
+    [console importCompanionSheet];
+}
+- (void)importPointerMenu:(id)sender {
+    [self showConsole:nil];
+    [console importPointerSheet];
 }
 - (void)resize:(NSMenuItem *)item {
     size=MAX(0,MIN(2,item.tag));
@@ -175,14 +211,16 @@ static BOOL checkFollow(Class cls) {
     index=MAX(0,MIN(2,index));
     [self resize:[sizes itemAtIndex:index]];
 }
-- (void)selectCompanion:(Class)companion {
+- (void)selectCompanionID:(NSString *)companionID {
     BOOL smart=pet.smart;
-    pet=[companion new]; pet.smart=smart;
-    for (NSMenuItem *item in actions.itemArray) item.title=[companion actionNames][item.tag-12];
+    pet=[PCTiger companionWithID:companionID];
+    pet.smart=smart;
+    NSArray *names=[pet.class actionNames];
+    for (NSMenuItem *item in actions.itemArray) item.title=names[item.tag-12];
     if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
-        [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(companion) forKey:@"Companion"];
-        if ([PCTiger.catCoats containsObject:companion])
-            [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(companion) forKey:@"CatCoat"];
+        [NSUserDefaults.standardUserDefaults setObject:pet.companionID forKey:@"Companion"];
+        if ([PCTiger.catCoats containsObject:pet.class])
+            [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(pet.class) forKey:@"CatCoat"];
     }
     [self refresh];
 }
@@ -200,7 +238,7 @@ static BOOL checkFollow(Class cls) {
 - (void)showConsole:(id)sender {
     if (!console) {
         console=[[Studio alloc] initWithHost:self actions:actions fish:fishImage()];
-        [console syncSize:size paused:paused fish:fishItem.state companion:pet.class];
+        [console syncSize:size paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
     }
     [NSApp activate];
     [console makeKeyAndOrderFront:nil];
@@ -221,12 +259,18 @@ static BOOL checkFollow(Class cls) {
 }
 - (void)check:(id)sender { [updates check]; }
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    BOOL selfTest=[NSProcessInfo.processInfo.arguments containsObject:@"--self-test"];
+    if (selfTest) [PCTiger useTemporaryStorageForTest];
     NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
     [prefs registerDefaults:@{@"TigerSize":@1,@"Fish":@YES,@"SmartFollow":@YES}];
     size=[prefs integerForKey:@"TigerSize"];
     if (size<0 || size>2) size=1;
-    Class saved=NSClassFromString([prefs stringForKey:@"Companion"] ?: @"");
-    pet=saved && [PCTiger.companions containsObject:saved] ? [saved new] : [PCTiger new]; updates=[PCUpdates new];
+    customPointer=[PCTiger customPointerImage];
+    if ([prefs objectForKey:@"PointerMode"]) pointerMode=[prefs integerForKey:@"PointerMode"];
+    else pointerMode=[prefs boolForKey:@"Fish"] ? 1 : 0;
+    if (pointerMode<0 || pointerMode>2 || (pointerMode==2 && !customPointer)) pointerMode=0;
+    pet=selfTest ? [PCTiger new] : [PCTiger companionWithID:[prefs stringForKey:@"Companion"]];
+    updates=[PCUpdates new];
     pet.smart=[prefs boolForKey:@"SmartFollow"];
     panel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,58,58)
         styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
@@ -243,9 +287,11 @@ static BOOL checkFollow(Class cls) {
     status.button.toolTip=@"TigerCursor · 桌面伙伴";
     [menu addItemWithTitle:@"打开控制台…" action:@selector(showConsole:) keyEquivalent:@""];
     [menu addItem:NSMenuItem.separatorItem];
-    sizes=[NSMenu new]; actions=[NSMenu new];
+    sizes=[NSMenu new]; actions=[NSMenu new]; pointersMenu=[NSMenu new];
     [menu addItemWithTitle:@"体型" action:nil keyEquivalent:@""].submenu=sizes;
     [menu addItemWithTitle:@"动作" action:nil keyEquivalent:@""].submenu=actions;
+    [menu addItemWithTitle:@"指针" action:nil keyEquivalent:@""].submenu=pointersMenu;
+    [menu addItemWithTitle:@"导入自定义角色…" action:@selector(importCompanionMenu:) keyEquivalent:@""];
     for (int i=0;i<3;i++) {
         NSMenuItem *m=[sizes addItemWithTitle:@[@"小 · 42 pt",@"中 · 58 pt",@"大 · 76 pt"][i] action:@selector(resize:) keyEquivalent:@""];
         m.tag=i; m.state=i==size;
@@ -253,15 +299,22 @@ static BOOL checkFollow(Class cls) {
     NSArray *names=[pet.class actionNames];
     for (NSUInteger i=0;i<names.count;i++)
         [actions addItemWithTitle:names[i] action:@selector(act:) keyEquivalent:@""].tag=i+12;
-    fishItem=[menu addItemWithTitle:@"小鱼干指针" action:@selector(fish:) keyEquivalent:@""];
-    fishItem.state=[prefs boolForKey:@"Fish"];
+    for (int i=0;i<3;i++) {
+        NSMenuItem *pm=[pointersMenu addItemWithTitle:@[@"系统箭头",@"小鱼干",@"自定义指针"][i]
+                                               action:@selector(choosePointer:) keyEquivalent:@""];
+        pm.tag=i;
+    }
+    [pointersMenu addItem:NSMenuItem.separatorItem];
+    [pointersMenu addItemWithTitle:@"导入自定义指针…" action:@selector(importPointerMenu:) keyEquivalent:@""];
+    pointersMenu.autoenablesItems=NO;
+    [self syncPointerMenu];
     pauseItem=[menu addItemWithTitle:@"暂停陪伴" action:@selector(pause:) keyEquivalent:@""];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"关于 TigerCursor" action:@selector(about:) keyEquivalent:@""];
     [menu addItemWithTitle:@"检查更新…" action:@selector(check:) keyEquivalent:@""];
     [menu addItemWithTitle:@"退出 TigerCursor" action:@selector(terminate:) keyEquivalent:@"q"];
     status.menu=menu;
-    for (NSMenu *list in @[menu,sizes,actions])
+    for (NSMenu *list in @[menu,sizes,actions,pointersMenu])
         for (NSMenuItem *m in list.itemArray) if (m.action && m.action!=@selector(terminate:)) m.target=self;
     for (NSString *name in @[NSWorkspaceWillSleepNotification,NSWorkspaceDidWakeNotification,
         NSWorkspaceScreensDidSleepNotification,NSWorkspaceScreensDidWakeNotification,
@@ -278,8 +331,8 @@ static BOOL checkFollow(Class cls) {
         }
         if (self->timer && self->panel.visible) [self rate:60];
     }];
-    if ([NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
-        fishItem.state=NSControlStateValueOff;
+    if (selfTest) {
+        pointerMode=0;
         [self refresh];
         BOOL ok=panel.visible && panel.ignoresMouseEvents && view.image.valid && actions.itemArray.count==14;
         [self pause:nil];
@@ -288,6 +341,32 @@ static BOOL checkFollow(Class cls) {
         ok=ok && panel.visible && view.image.valid && (timer.valid || displayLink);
         [self showConsole:nil];
         ok=ok && console.visible && [console testPages];
+        // Test custom companion + custom pointer import using an isolated synthetic PNG
+        NSBitmapImageRep *sampleRep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:64 pixelsHigh:64
+            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+            bytesPerRow:64*4 bitsPerPixel:32];
+        memset(sampleRep.bitmapData,0xaa,64*64*4);
+        NSString *tmpPNG=[NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"tc-custom-%d.png",getpid()]];
+        ok=ok && [[sampleRep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:tmpPNG atomically:YES];
+        NSURL *sampleURL=[NSURL fileURLWithPath:tmpPNG];
+        NSDictionary *imported=[PCTiger importCustomCompanionFromURL:sampleURL];
+        ok=ok && imported!=nil && PCTiger.customCompanions.count==1;
+        if (imported) {
+            NSString *cid=[@"custom:" stringByAppendingString:imported[@"id"]];
+            [self selectCompanionID:cid];
+            ok=ok && [pet.companionID isEqual:cid] && [PCTiger customThumbnail:imported[@"id"] pixels:120].valid;
+            for (int g=12;g<=25;g++) ok=ok && [pet renderPose:g phase:M_PI_2 pixels:116].valid;
+            [pet step:CACurrentMediaTime() point:NSMakePoint(320,300) bounds:NSMakeRect(0,0,800,600)
+                reset:YES buttons:0 scroll:0 drag:NO size:1 reduced:NO];
+            ok=ok && pet.picture.valid;
+            ok=ok && [PCTiger removeCustomCompanion:imported[@"id"]] && PCTiger.customCompanions.count==0;
+            [self selectCompanionID:NSStringFromClass(PCTiger.class)];
+        }
+        ok=ok && [PCTiger importCustomPointerFromURL:sampleURL] && PCTiger.customPointerImage.valid;
+        [PCTiger removeCustomPointer];
+        ok=ok && PCTiger.customPointerImage==nil;
+        [NSFileManager.defaultManager removeItemAtPath:tmpPNG error:nil];
         [self pause:nil];
         [self enableAndClose];
         [self tick:nil];
@@ -307,7 +386,8 @@ static BOOL checkFollow(Class cls) {
             }
         }
         for (Class c in PCTiger.companions) ok=checkFollow(c) && ok;
-        printf("3 groups, 2 cat coats, 3 sizes, hover, 2 support images, 14 gestures, 420 frames, enable/close/reopen: %s\n",ok ? "OK" : "FAIL");
+        [PCTiger cleanupTemporaryStorage];
+        printf("3 groups, 2 cat coats, 3 sizes, hover, 2 support images, custom pet+pointer import, 14 gestures, 420 frames, enable/close/reopen: %s\n",ok ? "OK" : "FAIL");
         exit(ok ? 0 : 1);
     }
     [self refresh];

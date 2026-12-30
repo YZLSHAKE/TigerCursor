@@ -1,59 +1,74 @@
 <div align="center">
 
-<img src="docs/TigerCursor.png" width="124" alt="TigerCursor 爪印与指针图标">
+<img src="docs/TigerCursor.png" width="124" alt="TigerCursor 图标">
 
 # TigerCursor
 
-**鼠标轻轻一动，桌面伙伴就有回应。**
+**免费、轻量、可扩展的 macOS 桌面伙伴与自定义鼠标指针工具。**
 
-**v0.2.0 · 免费 · macOS 14+ · Apple Silicon · 独立应用**
+**v0.2.1 · macOS 14+ · Apple Silicon · 独立应用**
 
-[直接下载 DMG (v0.2.0)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.0/TigerCursor-0.2.0-arm64.dmg)　·　[安装说明](#安装)　·　[赞赏支持](#赞赏支持)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
+[下载正式版 DMG (v0.2.1)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.1/TigerCursor-0.2.1-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
 
 </div>
 
-TigerCursor 是一款独立维护的 macOS 桌面伙伴应用，无需安装 PawCursor，开箱即用。鼠标挪一点，伙伴会转头看你；移得远一些，它就跑着跟上；停下来工作时，它会自己找点乐子，偶尔歪头、摆尾，或安静地打个盹。
+TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，无需依赖其他软件，下载即用。内置多款实时 3D 渲染桌面伙伴与可替换鼠标指针，并开放**用户自定义导入**，你可以随时将自己喜欢的角色图片、动图或鼠标图标带到桌面上。后续版本还将持续扩充更多内置角色与指针样式。
 
-## 控制台
+## 控制台界面
 
-![TigerCursor 伙伴页](docs/Studio.png)
+![TigerCursor 控制台](docs/Studio.png)
 
-启动或再次双击应用就会显示控制台，也可以从菜单栏的爪印选择「打开控制台」。点击「启用并回到桌面」会恢复陪伴并关闭控制台；直接关闭窗口则保留当前暂停状态。
+启动或再次双击应用会打开控制台，也可随时通过菜单栏图标进入「打开控制台」。点击「启用并回到桌面」恢复陪伴并收起窗口；直接关闭窗口则保留当前状态。
 
-- **伙伴**　内置 **橘福福**、**猫咪**（黑白「芝麻」/ 纯黑「墨团」双花色）和 **柴犬「年糕」**，选择伙伴和三档体型会自动保存。把鼠标移到左侧预览区，伙伴会跟着走，点击可以互动。
-- **动作**　点击任意动作查看 3D 实时演示，也可以从菜单栏的「动作」让桌面上的伙伴直接做出 14 种专属动作。
-- **指针**　自由切换系统箭头或小鱼干指针。
-- **设置**　暂停陪伴、手动检查更新、访问 GitHub 或查看微信和支付宝赞赏码。
+## 可替换的伙伴角色
 
-## 陪伴方式与步态
+目前内置 **3 组 / 4 款** 实时 3D 伙伴，并支持无上限导入个人自定义角色（后续将持续更新更多内置角色）：
 
-- **智能陪伴 / 贴身跟随**：在「伙伴」页底部切换。默认的「智能陪伴」下，鼠标小幅移动时伙伴会留在原地；鼠标移远一会儿后，柴犬约等 0.36 秒、橘福福约等 0.55 秒、猫约等 0.78 秒再追上，拖拽时暂缓追逐。选择「贴身跟随」可随时切回紧跟模式。
-- **自适应步态与猫咪远跳**：伙伴根据实际移动速度动态调整步频与步幅；两种猫咪花色在桌面上追赶远距离光标时会自动蓄力、腾空扑跳并落地（系统开启「减少动态效果」时自动关闭远跳）。
-- **低功耗 3D 软渲染**：纯原生 Objective-C 软渲染引擎与物理尾巴缓存，桌面行走渲染耗时不足 0.5 ms，闲置摆尾自动命中身体 Z-Buffer 缓存，屏幕休眠时自动暂停渲染。
+| 角色分组 | 款式 / 特点 | 支持动作与特性 |
+| --- | --- | --- |
+| **橘福福** | 3D 俯视角角色（可 360° 转身） | 独立双耳轻抖、物理弹簧摆尾、挥手/歪头/拍爪等 14 种动作 |
+| **猫咪** | 双花色可切换：**黑白「芝麻」** / **纯黑「墨团」** | 踩奶、洗脸、弓背伸腰、揣手打盹，远距离自动蓄力扑跳 |
+| **柴犬** | **「年糕」** | 低头嗅闻、邀玩鞠躬、握手、摇卷尾、吐舌喘气等 14 种动作 |
+| **自定义角色** | 用户自由导入本地图片 / 动图 | 支持 PNG / GIF / WebP / JPG，自动附带跟随弹跳、转向与互动反应 |
 
-## 桌面互动
+所有伙伴均支持：
+- **三档体型**：小号（42 pt）、中号（58 pt）、大号（76 pt），自由切换并自动记住。
+- **两种陪伴方式**：
+  - **智能陪伴（默认）**：小幅移动指针时留在原地不遮挡操作，移远片刻后再跟上，拖拽时自动暂缓追逐。
+  - **贴身跟随**：实时紧跟指针移动。
+- **低功耗原生渲染**：纯原生 Objective-C 软渲染与缓存优化，桌面渲染单帧耗时低于 0.5 ms，屏幕休眠时自动暂停渲染。
 
-| 轻移鼠标，单独转头 | 停下来，看看她在做什么 |
-| :---: | :---: |
-| ![小幅移动时独立转头](docs/look.gif) | ![橘福福的待机动作](docs/idle.gif) |
+## 可替换的鼠标指针样式
 
-- **360° 跟随与互动**：点击、拖动、滚轮滚动都会触发不同反馈，闲置时随机触发小动作，静止 18 秒后进入打盹。
-- **小鱼干指针**：点击位置在鱼嘴尖；暂停陪伴、切回系统箭头或正常退出时自动恢复原指针。
+| 指针样式 | 说明 |
+| --- | --- |
+| **系统箭头** | 保持 macOS 默认系统鼠标指针 |
+| **小鱼干** | 内置趣味指针，点击热点位于鱼嘴尖 |
+| **自定义指针** | 导入任意本地透明背景图片（推荐 PNG）替换系统箭头，点击热点位于图标左上角 |
+
+> 暂停陪伴、切回系统箭头或正常退出应用时，系统指针会自动恢复为原来的箭头。
+
+## 自定义导入
+
+无需修改代码，直接在应用内即可完成导入并持久保存：
+
+- **导入自定义角色**：打开控制台「伙伴」页，点击右侧 **`导入角色`** 卡片（或菜单栏「导入自定义角色…」），选择本地 `PNG`、`GIF`（支持多帧动图）、`WebP` 或 `JPG` 文件即可立即生效；选中自定义角色后可在右上角随时删除。
+- **导入自定义指针**：打开控制台「指针」页，点击 **`导入指针`** 卡片或下方「导入自定义指针图片…」（或菜单栏「指针 → 导入自定义指针…」），选择本地图片即可启用，也支持随时更换或清除。
 
 ## 安装
 
-1. 如正在运行旧版 TigerCursor 或其他全局指针工具，请先正常退出。
-2. 下载 [TigerCursor-0.2.0-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.0/TigerCursor-0.2.0-arm64.dmg)（校验文件见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.0/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖进「应用程序」。无需安装 PawCursor。
-3. 从「应用程序」打开，在菜单栏点击爪印即可切换伙伴、体型、14 种动作、小鱼干指针、暂停与手动检查更新。
+1. 如正在运行旧版 TigerCursor 或其他全局指针工具，请先从菜单栏正常退出。
+2. 下载 [TigerCursor-0.2.1-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.1/TigerCursor-0.2.1-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.1/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
+3. 从「应用程序」启动即可使用。
 
-> 本地构建使用临时签名，未经 Apple 公证，首次打开可能受系统限制。请先核实来源并阅读 [Apple 的安全说明](https://support.apple.com/zh-cn/102445)。全局指针功能依赖 macOS 私有接口，系统升级可能影响兼容性；暂停或正常退出可恢复先前箭头，若强制退出后指针残留，可注销后重新登录 macOS。
+> 本地构建使用临时签名，未经 Apple 公证，首次打开如遇系统拦截，请核实来源后在「系统设置 → 隐私与安全性」中允许打开（参考 [Apple 安全说明](https://support.apple.com/zh-cn/102445)）。全局鼠标指针替换依赖 macOS 私有接口，系统更新可能影响兼容性；如遇强制退出导致指针残留，注销并重新登录 macOS 即可恢复。
 >
-> 手动检查更新会查询 `YZLSHAKE/TigerCursor` 的 GitHub Releases，程序不会自动下载安装更新。独立版不附带上游 PawCursor 的动物库、音效或伙伴包导入功能。
+> 可通过应用内「设置 → 检查更新…」手动检查 GitHub 正式版，程序不会自动后台下载安装。
 
 <details>
 <summary>从源码构建与自测</summary>
 
-在配有 Xcode Command Line Tools 的 Apple Silicon Mac 上执行以下命令。自测需图形登录会话，不修改系统指针。
+在配有 Xcode Command Line Tools 的 Apple Silicon Mac 上运行：
 
 ```bash
 bash build.sh
@@ -63,19 +78,13 @@ bin/TigerCursor.app/Contents/MacOS/TigerCursor --self-test
 制作 DMG 需安装 `dmgbuild`：
 
 ```bash
-dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.0-arm64.dmg
+dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.1-arm64.dmg
 ```
 
 </details>
 
-## 赞赏支持
-
-本项目所有功能完全免费。如果喜欢这几位桌面小伙伴，欢迎点一颗 **Star** 支持；也可以通过下方二维码自愿赞赏维护者：
-
-| 微信赞赏 | 支付宝 |
-| :---: | :---: |
-| <img src="docs/sponsor-wechat.png" alt="微信赞赏码" width="180"/> | <img src="docs/sponsor-alipay.png" alt="支付宝赞赏码" width="180"/> |
-
 ## 来源与许可
 
-独立维护的非官方同人作品。自 TigerCursor v0.1.0 分离角色渲染、运动和手动更新代码，重写菜单栏宿主、控制台界面、指针图形和独立构建流程。原项目基于 [miniongk/PawCursor 2.4.1](https://github.com/miniongk/PawCursor/tree/0236e48e322750044bd30c6d6495fae18587d5a6)。保留 [LICENSE](LICENSE) 及 [NOTICE.txt](NOTICE.txt) 全文，程序遵守 MITNC-1.0，包括第 2 条排除条款。未附带上游程序与美术资源。橘福福源自《绝区零》，角色相关权利归各自权利人所有，代码许可不授予第三方角色权利。
+本项目为独立维护的免费开源软件，自早期原型分离重写菜单栏宿主、控制台界面、多角色引擎与构建流程，最初灵感与部分代码源自 [miniongk/PawCursor 2.4.1](https://github.com/miniongk/PawCursor/tree/0236e48e322750044bd30c6d6495fae18587d5a6)。
+
+程序代码遵守 [MITNC-1.0](LICENSE)（含第 2 条排除条款），完整声明见 [NOTICE.txt](NOTICE.txt)。部分内置同人角色（如《绝区零》橘福福）为非官方、非商业同人创作，相关角色权利归各自权利人所有，代码许可不授予第三方角色使用权。

@@ -1,9 +1,76 @@
 #import "Tiger.h"
 #import "TigerMesh.h"
+#import <ImageIO/ImageIO.h>
 
 @interface TuxedoCat : PCTiger @end
 @interface MidnightCat : TuxedoCat @end
 @interface Shiba : PCTiger @end
+@interface PCCustomPet : PCTiger
+- (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)dir;
+@end
+
+static NSString *customStorageRoot;
+static NSString *storageDir(void) {
+    if (customStorageRoot) return customStorageRoot;
+    NSString *base=NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,NSUserDomainMask,YES).firstObject;
+    return [base stringByAppendingPathComponent:@"TigerCursor"];
+}
+static NSString *companionsDir(void) {
+    return [storageDir() stringByAppendingPathComponent:@"Companions"];
+}
+static NSString *companionsIndexPath(void) {
+    return [companionsDir() stringByAppendingPathComponent:@"index.json"];
+}
+static NSString *customPointerPath(void) {
+    return [storageDir() stringByAppendingPathComponent:@"custom-pointer.png"];
+}
+static CGImageRef decodeThumbnail(CGImageSourceRef src, size_t index, int maxPixel) {
+    NSDictionary *opts=@{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+        (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(maxPixel)
+    };
+    return CGImageSourceCreateThumbnailAtIndex(src,index,(__bridge CFDictionaryRef)opts);
+}
+static double frameDelay(CGImageSourceRef src, size_t index) {
+    NSDictionary *props=(__bridge_transfer NSDictionary *)CGImageSourceCopyPropertiesAtIndex(src,index,NULL);
+    NSDictionary *gif=props[(__bridge NSString *)kCGImagePropertyGIFDictionary];
+    NSNumber *d=gif[(__bridge NSString *)kCGImagePropertyGIFUnclampedDelayTime] ?: gif[(__bridge NSString *)kCGImagePropertyGIFDelayTime];
+    if (!d) {
+        NSDictionary *png=props[(__bridge NSString *)kCGImagePropertyPNGDictionary];
+        d=png[(__bridge NSString *)kCGImagePropertyAPNGUnclampedDelayTime] ?: png[(__bridge NSString *)kCGImagePropertyAPNGDelayTime];
+    }
+    double val=d.doubleValue;
+    return val>=.02 ? val : .1;
+}
+static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx, double ty,
+                                 double angle, double sx, double sy, double alpha) {
+    if (!src || !src.valid || pixels<=0) return nil;
+    NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:pixels pixelsHigh:pixels
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+        bytesPerRow:pixels*4 bitsPerPixel:32];
+    if (!rep) return nil;
+    rep.size=NSMakeSize(pixels,pixels);
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    NSGraphicsContext.currentContext.imageInterpolation=NSImageInterpolationHigh;
+    NSAffineTransform *xf=[NSAffineTransform transform];
+    [xf translateXBy:pixels*(.5+tx) yBy:pixels*(.5+ty)];
+    if (angle) [xf rotateByRadians:angle];
+    [xf scaleXBy:(flipX ? -sx : sx) yBy:sy];
+    [xf concat];
+    NSSize s=src.size;
+    CGFloat maxDim=MAX(1,MAX(s.width,s.height));
+    CGFloat fit=(pixels*.78)/maxDim;
+    CGFloat w=s.width*fit, h=s.height*fit;
+    [src drawInRect:NSMakeRect(-w/2,-h/2,w,h) fromRect:NSZeroRect
+          operation:NSCompositingOperationSourceOver fraction:alpha];
+    [NSGraphicsContext restoreGraphicsState];
+    NSImage *out=[[NSImage alloc] initWithSize:NSMakeSize(pixels,pixels)];
+    [out addRepresentation:rep];
+    return out;
+}
 
 @implementation PCTiger {
     NSImage *_picture;
@@ -16,6 +83,7 @@
     NSImage *_still,*_pose;
     int _stillPixels;
     NSInteger _lastPose;
+    BOOL _faceLeft;
     CFTimeInterval _followAfter;
     BOOL _following,_pursuing;
     NSPoint _launch,_landing;
@@ -51,9 +119,150 @@
     return gesture==13 ? .34 : gesture==17 ? .16 : gesture==18 || gesture==15 ? 1.2 : .6;
 }
 
++ (void)useTemporaryStorageForTest {
+    customStorageRoot=[NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"TigerCursor-SelfTest-%d",getpid()]];
+    [NSFileManager.defaultManager removeItemAtPath:customStorageRoot error:nil];
+    [NSFileManager.defaultManager createDirectoryAtPath:companionsDir() withIntermediateDirectories:YES attributes:nil error:nil];
+}
++ (void)cleanupTemporaryStorage {
+    if (!customStorageRoot) return;
+    [NSFileManager.defaultManager removeItemAtPath:customStorageRoot error:nil];
+    customStorageRoot=nil;
+}
++ (NSArray<NSDictionary *> *)customCompanions {
+    NSData *raw=[NSData dataWithContentsOfFile:companionsIndexPath()];
+    if (!raw.length) return @[];
+    id parsed=[NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
+    if (![parsed isKindOfClass:NSArray.class]) return @[];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *dir=companionsDir();
+    NSMutableArray *valid=[NSMutableArray array];
+    for (id item in parsed) {
+        if (![item isKindOfClass:NSDictionary.class]) continue;
+        NSString *cid=item[@"id"], *name=item[@"name"], *file=item[@"file"];
+        if (![cid isKindOfClass:NSString.class] || ![name isKindOfClass:NSString.class] ||
+            ![file isKindOfClass:NSString.class] || !cid.length || !file.length) continue;
+        if ([file containsString:@"/"] || [file containsString:@".."]) continue;
+        if ([fm fileExistsAtPath:[dir stringByAppendingPathComponent:file]]) [valid addObject:item];
+    }
+    return valid;
+}
++ (NSDictionary *)importCustomCompanionFromURL:(NSURL *)url {
+    if (!url.isFileURL) return nil;
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSDictionary *attrs=[fm attributesOfItemAtPath:url.path error:nil];
+    unsigned long long fsize=[attrs[NSFileSize] unsignedLongLongValue];
+    if (!fsize || fsize>20*1024*1024) return nil;
+    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+    if (!src) return nil;
+    size_t count=CGImageSourceGetCount(src);
+    CGImageRef first=count ? decodeThumbnail(src,0,288) : NULL;
+    CFRelease(src);
+    if (!first) return nil;
+    CGImageRelease(first);
+    NSString *ext=url.pathExtension.lowercaseString;
+    NSSet *allowed=[NSSet setWithArray:@[@"png",@"gif",@"webp",@"jpg",@"jpeg",@"tiff",@"heic"]];
+    if (![allowed containsObject:ext]) ext=@"png";
+    [fm createDirectoryAtPath:companionsDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *cid=[NSString stringWithFormat:@"c-%lld-%04x",(long long)(NSDate.date.timeIntervalSince1970*1000),arc4random_uniform(0x10000)];
+    NSString *file=[NSString stringWithFormat:@"%@.%@",cid,ext];
+    NSString *dst=[companionsDir() stringByAppendingPathComponent:file];
+    if (![fm copyItemAtPath:url.path toPath:dst error:nil]) return nil;
+    NSString *rawName=[url.URLByDeletingPathExtension.lastPathComponent stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!rawName.length) rawName=@"自定义角色";
+    if (rawName.length>14) rawName=[rawName substringToIndex:14];
+    NSDictionary *entry=@{@"id":cid,@"name":rawName,@"file":file};
+    NSMutableArray *list=[[self customCompanions] mutableCopy];
+    [list addObject:entry];
+    NSData *json=[NSJSONSerialization dataWithJSONObject:list options:NSJSONWritingPrettyPrinted error:nil];
+    if (!json || ![json writeToFile:companionsIndexPath() atomically:YES]) {
+        [fm removeItemAtPath:dst error:nil];
+        return nil;
+    }
+    return entry;
+}
++ (BOOL)removeCustomCompanion:(NSString *)customID {
+    if (!customID.length) return NO;
+    NSMutableArray *list=[[self customCompanions] mutableCopy];
+    NSDictionary *found=nil;
+    for (NSDictionary *entry in list) if ([entry[@"id"] isEqual:customID]) { found=entry; break; }
+    if (!found) return NO;
+    [list removeObject:found];
+    [NSFileManager.defaultManager removeItemAtPath:[companionsDir() stringByAppendingPathComponent:found[@"file"]] error:nil];
+    NSData *json=[NSJSONSerialization dataWithJSONObject:list options:NSJSONWritingPrettyPrinted error:nil];
+    return json && [json writeToFile:companionsIndexPath() atomically:YES];
+}
++ (NSImage *)customThumbnail:(NSString *)customID pixels:(int)pixels {
+    for (NSDictionary *entry in [self customCompanions]) {
+        if (![entry[@"id"] isEqual:customID]) continue;
+        NSURL *url=[NSURL fileURLWithPath:[companionsDir() stringByAppendingPathComponent:entry[@"file"]]];
+        CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+        if (!src) return nil;
+        CGImageRef img=CGImageSourceGetCount(src) ? decodeThumbnail(src,0,pixels) : NULL;
+        CFRelease(src);
+        if (!img) return nil;
+        NSImage *base=[[NSImage alloc] initWithCGImage:img size:NSMakeSize(CGImageGetWidth(img),CGImageGetHeight(img))];
+        CGImageRelease(img);
+        return drawCustomSprite(base,pixels,NO,0,0,0,1,1,1);
+    }
+    return nil;
+}
++ (instancetype)companionWithID:(NSString *)identifier {
+    if ([identifier hasPrefix:@"custom:"]) {
+        NSString *cid=[identifier substringFromIndex:7];
+        for (NSDictionary *entry in [self customCompanions]) {
+            if ([entry[@"id"] isEqual:cid]) {
+                PCCustomPet *pet=[[PCCustomPet alloc] initWithEntry:entry directory:companionsDir()];
+                if (pet) return pet;
+            }
+        }
+    }
+    Class cls=NSClassFromString(identifier ?: @"");
+    if (cls && [self.companions containsObject:cls]) return [cls new];
+    return [PCTiger new];
+}
++ (NSImage *)customPointerImage {
+    NSString *path=customPointerPath();
+    if (![NSFileManager.defaultManager fileExistsAtPath:path]) return nil;
+    NSImage *im=[[NSImage alloc] initWithContentsOfFile:path];
+    return im.valid ? im : nil;
+}
++ (BOOL)importCustomPointerFromURL:(NSURL *)url {
+    if (!url.isFileURL) return NO;
+    NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil];
+    unsigned long long fsize=[attrs[NSFileSize] unsignedLongLongValue];
+    if (!fsize || fsize>10*1024*1024) return NO;
+    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+    if (!src) return NO;
+    CGImageRef img=CGImageSourceGetCount(src) ? decodeThumbnail(src,0,128) : NULL;
+    CFRelease(src);
+    if (!img) return NO;
+    NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithCGImage:img];
+    CGImageRelease(img);
+    NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!png.length) return NO;
+    [NSFileManager.defaultManager createDirectoryAtPath:storageDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    return [png writeToFile:customPointerPath() atomically:YES];
+}
++ (void)removeCustomPointer {
+    [NSFileManager.defaultManager removeItemAtPath:customPointerPath() error:nil];
+}
+- (NSString *)customID { return nil; }
+- (NSString *)companionID { return NSStringFromClass(self.class); }
+- (NSString *)companionName { return [self.class displayName]; }
+- (NSString *)companionTagline { return [self.class tagline]; }
+- (NSImage *)renderPose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    return [self.class pose:pose phase:phase pixels:pixels];
+}
+- (NSImage *)renderCustomAt:(CFTimeInterval)now pose:(int)pose phase:(double)t stride:(double)stride pixels:(int)pixels {
+    return nil;
+}
+- (BOOL)isAnimatedCustom { return NO; }
+- (BOOL)faceLeft { return _faceLeft; }
 - (NSImage *)stillForPixels:(int)pixels {
     if (!_still || _stillPixels!=pixels) {
-        _still=[self.class pose:0 phase:0 pixels:pixels];
+        _still=[self renderPose:0 phase:0 pixels:pixels];
         _stillPixels=pixels;
     }
     return _still;
@@ -264,17 +473,25 @@
     BOOL animate=(_running || _gait>.001) && !reduced;
     NSInteger key=pose ? pose : animate ? 1 : 0;
     double interval=_idleGesture ? .041 : 0;
+    if (fabs(vx)>4) _faceLeft=vx<0;
+    BOOL custom=self.customID!=nil;
+    BOOL animCustom=self.isAnimatedCustom && !reduced;
     BOOL angleChanged=reduced && (fabs(remainder(_yaw-_lastYaw,2*M_PI))>.005 ||
                                   fabs(remainder(_bodyYaw-_lastBodyYaw,2*M_PI))>.005);
     int pixels=_stage ? 288 : (int)fmax(96,side*2);
     if (!_pose || reset || _lastPose!=key || wasSwaying!=_tailSway || angleChanged ||
         (_tailSway && now-_lastRender>=.045) || (wasSwinging && !_tail.active) ||
+        (animCustom && now-_lastRender>=.033) ||
         ((animate || gesture || curling || turning || _tail.active) && now-_lastRender>=interval)) {
         _lastPose=key;
         _lastRender=now;
         _lastYaw=_yaw;
         _lastBodyYaw=_bodyYaw;
-        if (!animate && !pose && !_tail.active && !_tailSway && fabs(_yaw)<.01 && fabs(_bodyYaw)<.01)
+        if (custom) {
+            double stride=animate && !pose ? _pace*fmin(1,(_lastStride+.13-now)/.08) : 0;
+            double t=pose==12 ? now*8 : gesture ? M_PI*fmax(0,now-_gestureStart)/_duration : M_PI_2;
+            _pose=[self renderCustomAt:now pose:pose phase:pose ? t : _phase stride:stride pixels:pixels];
+        } else if (!animate && !pose && !_tail.active && !_tailSway && fabs(_yaw)<.01 && fabs(_bodyYaw)<.01)
             _pose=[self stillForPixels:pixels];
         else {
             double stride=animate && !pose ? _pace*fmin(1,(_lastStride+.13-now)/.08) : 0;
@@ -291,7 +508,7 @@
     double scale=_stage ? 2 : 1;
     _rect=NSMakeRect(NSMinX(b)+round((_center.x-half)*scale)/scale,
                      NSMaxY(b)-round((_center.y-half-lift)*scale)/scale-side,side,side);
-    return !jumping && !animate && !_running && !turning && !_tail.active && !drag && (_idleGesture || now>=_until);
+    return !animCustom && !jumping && !animate && !_running && !turning && !_tail.active && !drag && (_idleGesture || now>=_until);
 }
 @end
 
@@ -319,4 +536,86 @@
 + (NSString *)displayName { return @"墨团"; }
 + (NSString *)tagline { return @"金眼小黑猫，尾尖一动就准备扑了。"; }
 + (NSArray *)favorites { return @[@21,@20,@22,@18]; }
+@end
+
+@implementation PCCustomPet {
+    NSString *_cid, *_cname;
+    NSMutableArray<NSImage *> *_frames;
+    NSMutableArray<NSNumber *> *_delays;
+    double _totalDuration;
+}
++ (NSArray *)actionNames {
+    return @[@"抓紧",@"轻跳",@"欢呼跳",@"打盹",@"摇摆打招呼",@"眨眼弹性",@"伸展",@"左转一圈",@"右转一圈",@"摇摆",@"歪头",@"开心蹦跳",@"左倾",@"右倾"];
+}
++ (NSArray *)favorites { return @[@16,@14,@22,@21]; }
+- (instancetype)initWithEntry:(NSDictionary *)entry directory:(NSString *)dir {
+    if (!(self=[super init])) return nil;
+    _cid=[entry[@"id"] copy];
+    _cname=[entry[@"name"] copy];
+    _frames=[NSMutableArray array];
+    _delays=[NSMutableArray array];
+    NSURL *url=[NSURL fileURLWithPath:[dir stringByAppendingPathComponent:entry[@"file"]]];
+    CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);
+    if (!src) return nil;
+    size_t count=MIN((size_t)60,CGImageSourceGetCount(src));
+    for (size_t i=0;i<count;i++) {
+        CGImageRef cg=decodeThumbnail(src,i,288);
+        if (!cg) continue;
+        NSImage *im=[[NSImage alloc] initWithCGImage:cg size:NSMakeSize(CGImageGetWidth(cg),CGImageGetHeight(cg))];
+        CGImageRelease(cg);
+        [_frames addObject:im];
+        double d=count>1 ? frameDelay(src,i) : .1;
+        [_delays addObject:@(d)];
+        _totalDuration+=d;
+    }
+    CFRelease(src);
+    if (!_frames.count) return nil;
+    return self;
+}
+- (NSString *)customID { return _cid; }
+- (NSString *)companionID { return [@"custom:" stringByAppendingString:_cid]; }
+- (NSString *)companionName { return _cname ?: @"自定义角色"; }
+- (NSString *)companionTagline { return _frames.count>1 ? @"自定义动图伙伴，跟随指针并响应点击。" : @"自定义图片伙伴，跟随指针并响应点击。"; }
+- (BOOL)isAnimatedCustom { return _frames.count>1; }
+- (NSImage *)frameAt:(CFTimeInterval)now {
+    if (_frames.count<=1 || _totalDuration<=0) return _frames.firstObject;
+    double t=fmod(now,_totalDuration), acc=0;
+    for (NSUInteger i=0;i<_frames.count;i++) {
+        acc+=_delays[i].doubleValue;
+        if (t<=acc) return _frames[i];
+    }
+    return _frames.lastObject;
+}
+- (NSImage *)renderPose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    return [self renderCustomAt:0 pose:(int)pose phase:phase stride:0 pixels:pixels];
+}
+- (NSImage *)renderCustomAt:(CFTimeInterval)now pose:(int)pose phase:(double)t stride:(double)stride pixels:(int)pixels {
+    double q=pose ? fmax(0,sin(t)) : 0;
+    double tx=0, ty=0, angle=0, sx=1, sy=1, alpha=1;
+    if (stride>0) {
+        ty=.065*stride*fabs(sin(t));
+        angle=.09*stride*sin(t);
+    } else if (!pose && self.tailSway) {
+        double breathe=sin(now*2.6);
+        sx=1+.025*breathe; sy=1-.025*breathe;
+        angle=.035*sin(now*1.9);
+    }
+    switch (pose) {
+        case 12: ty=.05+.025*sin(t); sx=.94; sy=1.08; break;
+        case 13: ty=.09*q; sx=1-.06*q; sy=1+.08*q; break;
+        case 14: ty=.14*q; sx=1-.08*q; sy=1+.11*q; angle=.12*sin(t*3)*q; break;
+        case 15: ty=-.05; angle=-.18; sx=1.05; sy=.92; alpha=.86; break;
+        case 16: angle=.22*sin(t*5)*q; ty=.05*q; break;
+        case 17: sx=1+.09*q; sy=1-.10*q; break;
+        case 18: sx=1-.10*q; sy=1+.15*q; ty=.05*q; break;
+        case 19: angle=t*2; break;
+        case 20: angle=-t*2; break;
+        case 21: angle=.18*sin(t*4)*q; tx=.04*sin(t*4)*q; break;
+        case 22: angle=.24*q; break;
+        case 23: ty=.09*fabs(sin(t*3))*q; break;
+        case 24: angle=-.16*q; break;
+        case 25: angle=.16*q; break;
+    }
+    return drawCustomSprite([self frameAt:now],pixels,self.faceLeft && !self.stage,tx,ty,angle,sx,sy,alpha);
+}
 @end

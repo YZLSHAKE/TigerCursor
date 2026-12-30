@@ -4,13 +4,18 @@
 @property(nonatomic) BOOL smartFollow;
 - (void)enableAndClose;
 - (void)selectSize:(NSInteger)index;
-- (void)selectCompanion:(Class)companion;
-- (void)fish:(id)sender;
+- (void)selectCompanionID:(NSString *)companionID;
+- (void)selectPointerMode:(NSInteger)mode;
+- (void)reloadCustomPointer;
+- (void)companionCatalogChanged;
 @end
 
 @interface Studio : NSWindow <NSWindowDelegate>
 - (instancetype)initWithHost:(id)host actions:(NSMenu *)actions fish:(NSImage *)fish;
-- (void)syncSize:(NSInteger)size paused:(BOOL)paused fish:(BOOL)fish companion:(Class)companion;
+- (void)syncSize:(NSInteger)size paused:(BOOL)paused pointerMode:(NSInteger)mode
+   customPointer:(NSImage *)customPointer companion:(PCTiger *)companion;
+- (void)importCompanionSheet;
+- (void)importPointerSheet;
 - (void)preview:(NSInteger)pose;
 - (BOOL)testPages;
 @end
