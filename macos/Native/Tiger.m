@@ -8,8 +8,8 @@
     NSInteger _row, _gesture, _lastIdle;
     BOOL _flip, _running, _turnBody;
     TigerTail _tail;
-    double _yaw,_bodyYaw,_phase,_lastRender,_lastStride,_pace,_gestureStart,_duration;
-    NSImage *_still,*_pose;
+    double _yaw,_bodyYaw,_lastYaw,_lastBodyYaw,_phase,_lastRender,_lastStride,_pace,_gestureStart,_duration;
+    NSImage *_still,*_desktopStill,*_stageStill,*_pose;
     NSInteger _lastPose;
 }
 
@@ -47,6 +47,10 @@
     if (!_still) _still=TigerRender(0,0,0,0,176);
     return _still;
 }
+- (void)reset {
+    _last=0;
+    _pose=nil;
+}
 
 - (void)performGesture:(NSInteger)gesture at:(CFTimeInterval)now {
     _idleGesture=NO;
@@ -63,6 +67,7 @@
 - (BOOL)step:(CFTimeInterval)now point:(NSPoint)p bounds:(NSRect)b
        reset:(BOOL)reset buttons:(NSUInteger)buttons scroll:(NSInteger)scroll
         drag:(BOOL)drag size:(NSInteger)size reduced:(BOOL)reduced canvas:(PCCanvas *)canvas {
+    size=MAX(0,MIN(2,size));
     CGFloat side=(CGFloat[]){42,58,76}[size];
     if (canvas.stage) side=(CGFloat[]){112,154,194}[size];
     CGFloat half=side/2;
@@ -186,13 +191,24 @@
         NSInteger key=pose ? pose : animate ? 1 : 0;
         // Match automatic studio gestures to the desktop idle cadence.
         double interval=canvas.stage && _idleGesture ? .045 : .015;
-        if (!_pose || reset || _lastPose!=key || wasSwaying!=_tailSway ||
+        BOOL angleChanged=reduced && (fabs(remainder(_yaw-_lastYaw,2*M_PI))>.005 ||
+                                      fabs(remainder(_bodyYaw-_lastBodyYaw,2*M_PI))>.005);
+        if (!_pose || reset || _lastPose!=key || wasSwaying!=_tailSway || angleChanged ||
             (_tailSway && now-_lastRender>=.045) || (wasSwinging && !_tail.active) ||
-            ((animate || gesture || turning || _tail.active || (reduced && moving)) && now-_lastRender>=interval)) {
+            ((animate || gesture || turning || _tail.active) && now-_lastRender>=interval)) {
             _lastPose=key;
             _lastRender=now;
-            if (!animate && !pose && !_tail.active && !_tailSway && fabs(_yaw)<.01 && fabs(_bodyYaw)<.01) _pose=self.portrait;
-            else {
+            _lastYaw=_yaw;
+            _lastBodyYaw=_bodyYaw;
+            if (!animate && !pose && !_tail.active && !_tailSway && fabs(_yaw)<.01 && fabs(_bodyYaw)<.01) {
+                if (canvas.stage) {
+                    if (!_stageStill) _stageStill=TigerRender(0,0,0,0,288);
+                    _pose=_stageStill;
+                } else {
+                    if (!_desktopStill) _desktopStill=TigerRender(0,0,0,0,144);
+                    _pose=_desktopStill;
+                }
+            } else {
                 double stride=animate && !pose ? _pace*fmin(1,(_lastStride+.13-now)/.08) : 0;
                 double t=pose==12 ? now*8 : gesture ? M_PI*fmax(0,now-_gestureStart)/_duration : M_PI_2;
                 double head=_yaw;

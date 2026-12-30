@@ -417,6 +417,7 @@ static NSPopUpButton *popup(NSView *page, NSRect rect, NSString *label, NSArray<
 }
 - (void)chooseTiger:(id)sender {
     _tigerPreview=self.tigerArt;
+    [_tigerPreview reset];
     _stage.picture=nil;
     [_stage clearTrail];
     [self updateDraft]; [self refreshPage];
@@ -813,6 +814,7 @@ static NSPopUpButton *popup(NSView *page, NSRect rect, NSString *label, NSArray<
     }];
 }
 - (void)pin {
+    if (_tigerPreview) return;
     [self cancelPin];
     _window.alphaValue=1;
     NSPoint now=NSEvent.mouseLocation;
@@ -833,7 +835,7 @@ static NSPopUpButton *popup(NSView *page, NSRect rect, NSString *label, NSArray<
         NSArray *icons=@[@"pawprint.fill",@"hand.wave",@"sparkles",@"hand.raised",@"arrow.up",@"arrow.down",@"eye",@"sun.max",@"moon.zzz",@"wind",@"face.smiling",@"pawprint",@"ear",@"ear"];
         for (NSInteger i=0;i<(NSInteger)names.count;i++) {
             NSInteger tag=(NSInteger[]){13,16,14,12,19,20,17,18,15,21,22,23,24,25}[i];
-            PCChoice *b=PCButton(_page,R(21+168*(i%3),116+78*(i/3),161,65),names[i],
+            PCChoice *b=PCButton(_page,R(21+168*(i%3),134+74*(i/3),161,65),names[i],
                 PCAction,self,@selector(tigerAction:),tag);
             b.art=PCSymbol(icons[i],16);
         }

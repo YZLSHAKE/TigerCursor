@@ -10,13 +10,14 @@ app="$PWD/bin/TigerCursor.app"
 test "$(plutil -extract CFBundleShortVersionString raw "$base/Contents/Info.plist")" = 2.4.1
 codesign --verify --deep --strict "$base"
 mkdir -p bin
+rm -rf "$app"
 ditto "$base" "$app"
 exe="$app/Contents/MacOS"
 info="$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string local.pawcursor.tiger "$info"
 for key in CFBundleName CFBundleDisplayName; do plutil -replace "$key" -string TigerCursor "$info"; done
-plutil -replace CFBundleShortVersionString -string 0.1.0 "$info"
-plutil -replace CFBundleVersion -string 1 "$info"
+plutil -replace CFBundleShortVersionString -string 0.1.1 "$info"
+plutil -replace CFBundleVersion -string 2 "$info"
 if [[ -f macos/Resources/Tiger.png ]]; then
     cp macos/Resources/Tiger.png "$app/Contents/Resources/"
 elif [[ -f "$app/Contents/Resources/Tiger.png" ]]; then

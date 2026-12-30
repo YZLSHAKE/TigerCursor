@@ -3,7 +3,7 @@
 // Small orthographic Z-buffer. Camera looks down onto +Y-up model, +Z forward.
 typedef simd_float3 V;
 #define P(x,y,z) ((V){x,y,z})
-typedef struct { float *depth; uint32_t *pixel; int n; float cs,sn,bob,tiltSin,tiltCos; } Scene;
+typedef struct { float *depth; uint32_t *pixel; int n,minX,maxX,minY,maxY; float cs,sn,bob,tiltSin,tiltCos; } Scene;
 enum { gold=0xFFC656, light=0xFFE093, cream=0xFFF1DA, brown=0x914826, ink=0x382328,
        navy=0x423965, dark=0x383444, skin=0xFFE4D3, pink=0xFFAC9A, gray=0x746676 };
 static V project(Scene *s,V v) {
@@ -31,40 +31,69 @@ static void face(Scene *s,V a,V b,V c,int color) {
     // Only rasterize pixel centers within the triangle's bounds. Allow the
     // same edge tolerance as the barycentric test below.
     float pad=.0021f*fmaxf(simd_reduce_max(simd_abs(u)),simd_reduce_max(simd_abs(v)));
+    int n=s->n;
     int l=MAX(0,(int)ceilf(MIN(a.x,MIN(b.x,c.x))-.5f-pad));
-    int r=MIN(s->n-1,(int)floorf(MAX(a.x,MAX(b.x,c.x))-.5f+pad));
+    int r=MIN(n-1,(int)floorf(MAX(a.x,MAX(b.x,c.x))-.5f+pad));
     if (l>r) return;
     int t=MAX(0,(int)ceilf(MIN(a.y,MIN(b.y,c.y))-.5f-pad));
-    int d=MIN(s->n-1,(int)floorf(MAX(a.y,MAX(b.y,c.y))-.5f+pad));
+    int d=MIN(n-1,(int)floorf(MAX(a.y,MAX(b.y,c.y))-.5f+pad));
     if (t>d) return;
+    if (l<s->minX) s->minX=l;
+    if (r>s->maxX) s->maxX=r;
+    if (t<s->minY) s->minY=t;
+    if (d>s->maxY) s->maxY=d;
     float inv=1/det;
-    for (int y=t;y<=d;y++) for (int x=l;x<=r;x++) {
-        float X=x+.5f-a.x,Y=y+.5f-a.y;
-        float h=(X*v.y-Y*v.x)*inv,k=(Y*u.x-X*u.y)*inv;
-        if (h<-.001f || k<-.001f || h+k>1.001f) continue;
-        float z=a.z+h*u.z+k*v.z;
-        int i=y*s->n+x;
-        if (z>s->depth[i]) {s->depth[i]=z; s->pixel[i]=color;}
+    float dhdx=v.y*inv, dhdy=-v.x*inv;
+    float dkdx=-u.y*inv, dkdy=u.x*inv;
+    float dzdx=dhdx*u.z+dkdx*v.z, dzdy=dhdy*u.z+dkdy*v.z;
+    float X0=l+.5f-a.x, Y0=t+.5f-a.y;
+    float hRow=(X0*v.y-Y0*v.x)*inv, kRow=(Y0*u.x-X0*u.y)*inv;
+    float zRow=a.z+hRow*u.z+kRow*v.z;
+    float *dp=s->depth+t*n;
+    uint32_t *pp=s->pixel+t*n;
+    for (int y=t;y<=d;y++,hRow+=dhdy,kRow+=dkdy,zRow+=dzdy,dp+=n,pp+=n) {
+        float h=hRow, k=kRow, z=zRow;
+        BOOL hit=NO;
+        for (int x=l;x<=r;x++,h+=dhdx,k+=dkdx,z+=dzdx) {
+            if (h<-.001f || k<-.001f || h+k>1.001f) {
+                if (hit) break;
+                continue;
+            }
+            hit=YES;
+            if (z>dp[x]) { dp[x]=z; pp[x]=(uint32_t)color; }
+        }
     }
 }
 // Sweep elliptical rings along a strand, limb or rounded form.
 typedef struct { V p; float w,h; int color; } Ring;
-static void sweep(Scene *s,Ring *rings,int count,V axis,int slices) {
-    static simd_float2 circle[25][24];
+static simd_float2 unitCircle[25][24];
+static simd_float2 latTable[15][15];
+static void initTables(void) {
     static dispatch_once_t once;
     dispatch_once(&once,^{
         for(int n=3;n<=24;n++) for(int i=0;i<n;i++) {
             float a=2*M_PI*i/n;
-            circle[n][i]=(simd_float2){cosf(a),sinf(a)};
+            unitCircle[n][i]=(simd_float2){cosf(a),sinf(a)};
+        }
+        int sizes[]={6,8,14};
+        for(int s=0;s<3;s++){
+            int rows=sizes[s];
+            for(int j=0;j<=rows;j++){
+                float a=M_PI*(j/(float)rows-.5f);
+                latTable[rows][j]=(simd_float2){cosf(a),sinf(a)};
+            }
         }
     });
+}
+static void sweep(Scene *s,Ring *rings,int count,V axis,int slices) {
+    initTables();
     V prev[24],curr[24];
     for(int j=0;j<count;j++){
         Ring q=rings[j];
         V tangent=simd_normalize(rings[MIN(count-1,j+1)].p-rings[MAX(0,j-1)].p);
         V side=simd_normalize(simd_cross(tangent,axis)),up=simd_cross(side,tangent);
         for(int i=0;i<slices;i++){
-            simd_float2 unit=circle[slices][i];
+            simd_float2 unit=unitCircle[slices][i];
             V surface=side*unit.x*q.w+up*unit.y*q.h;
 #ifdef TIGER_EXPORT
             curr[i]=q.p+surface;
@@ -87,12 +116,38 @@ static void sweep(Scene *s,Ring *rings,int count,V axis,int slices) {
     }
 }
 static void ball(Scene *s,V p,float x,float y,float z,int color){
-    Ring ring[15]; int rows=x>.65?14:x>.2?8:6;
+    initTables();
+    int rows=x>.65?14:x>.2?8:6;
+    int slices=rows==14?24:rows==8?14:10;
+    V prev[24],curr[24];
     for(int j=0;j<=rows;j++){
-        float a=M_PI*(j/(float)rows-.5f);
-        ring[j]=(Ring){p+P(0,y*sinf(a),0),x*cosf(a),z*cosf(a),color};
+        simd_float2 lat=latTable[rows][j];
+        float cy=p.y+y*lat.y, rx=x*lat.x, rz=z*lat.x;
+        for(int i=0;i<slices;i++){
+            simd_float2 unit=unitCircle[slices][i];
+            V v=P(p.x+rx*unit.x,cy,p.z+rz*unit.y);
+#ifdef TIGER_EXPORT
+            curr[i]=v;
+#else
+            curr[i]=project(s,v);
+#endif
+        }
+        if (j) for(int i=0;i<slices;i++) {
+            int k=(i+1)%slices;
+            V a=prev[i],b=prev[k],c=curr[i],d=curr[k];
+            V normal=simd_cross(d-a,c-b);
+#ifndef TIGER_EXPORT
+            if (normal.z<=0) continue;
+#endif
+            float len=simd_length(normal);
+            if (len<1e-7) continue;
+            float lit=simd_dot(normal,P(-.36f,-.75f,.54f))*(normal.z<0?-1:1)/len;
+            float factor=lit<-.24f?.74f:lit<.12f?.85f:lit<.48f?.94f:1;
+            uint32_t fill=shade(color,factor);
+            face(s,a,b,c,fill);face(s,b,d,c,fill);
+        }
+        memcpy(prev,curr,sizeof(V)*slices);
     }
-    sweep(s,ring,rows+1,P(0,0,1),rows==14?24:rows==8?14:10);
 }
 static void linkPart(Scene *s,V a,V b,float r,int col){
     V axis=fabsf(b.z-a.z)>.85*simd_distance(a,b)?P(1,0,0):P(0,0,1);
@@ -102,14 +157,20 @@ static void linkPart(Scene *s,V a,V b,float r,int col){
 // Conform the eye layers to the cheek so they stay flush at oblique angles.
 static V cheekPoint(float x,float y,float h,float offset) {
     float u=x/.925f,v=(y+.165f)/.802f;
-    return P(x,h+y,.275f+.735f*sqrtf(1-u*u-v*v)+offset);
+    return P(x,h+y,.275f+.735f*sqrtf(fmaxf(0.f,1-u*u-v*v))+offset);
 }
 static void oval(Scene *s,float h,float x,float y,float w,float r,float offset,int color) {
+    initTables();
+#ifndef TIGER_EXPORT
+    if (s->cs<-.35f) return;
+#endif
+    uint32_t fill=shade(color,1);
     V prev[20],curr[20];
     for(int j=0;j<=3;j++){
+        float s3=j/3.f;
         for(int i=0;i<20;i++){
-            float a=i*M_PI/10;
-            V p=cheekPoint(x+w*j*cosf(a)/3,y+r*j*sinf(a)/3,h,offset);
+            simd_float2 unit=unitCircle[20][i];
+            V p=cheekPoint(x+w*s3*unit.x,y+r*s3*unit.y,h,offset);
 #ifdef TIGER_EXPORT
             curr[i]=p;
 #else
@@ -118,8 +179,8 @@ static void oval(Scene *s,float h,float x,float y,float w,float r,float offset,i
         }
         if(j) for(int i=0;i<20;i++){
             int k=(i+1)%20;
-            face(s,prev[i],curr[i],curr[k],shade(color,1));
-            if(j>1) face(s,prev[i],curr[k],prev[k],shade(color,1));
+            face(s,prev[i],curr[i],curr[k],fill);
+            if(j>1) face(s,prev[i],curr[k],prev[k],fill);
         }
         memcpy(prev,curr,sizeof(prev));
     }
@@ -347,41 +408,90 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         {P(-.23,h+1.42,-.04),.05,.055,light},{P(-.34,h+1.28,-.04),.002,.002,gold}};
     sweep(s,curl,6,P(0,0,1),10);
 }
+static NSMutableData *tigerBaseCache;
+static float *tigerScratchDepth;
+static size_t tigerScratchCount;
+static double tigerBaseBodyAngle, tigerBaseHeadAngle;
+static int tigerBaseMinX, tigerBaseMaxX, tigerBaseMinY, tigerBaseMaxY;
+
+void TigerMeshReleaseCache(void) {
+    if (!NSThread.isMainThread) return;
+    tigerBaseCache=nil;
+    free(tigerScratchDepth);
+    tigerScratchDepth=NULL;
+    tigerScratchCount=0;
+}
+
 NSImage *TigerRender(double yaw,double phase,double run,int act,int n){
     return TigerRenderLook(yaw,yaw,0,phase,run,act,n);
 }
 NSImage *TigerRenderLook(double yaw,double headYaw,const TigerTail *motion,double phase,double run,int act,int n){
     NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:n pixelsHigh:n
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:n*4 bitsPerPixel:32];
-    Scene s={malloc(n*n*sizeof(float)),(uint32_t *)rep.bitmapData,n,cos(yaw),sin(yaw),0,0,0};
-    // A single unoutlined pose and its Z buffer suffice for all tail-only
-    // frames. Keep the tail depth-tested even when it swings behind the body.
-    static NSMutableData *base;
-    static double bodyAngle,headAngle;
-    BOOL reuse=motion && !motion->active && !run && (!act || act==21) && (n==144 || n==288) && NSThread.isMainThread;
-    size_t bytes=(size_t)n*n*sizeof(float);
-    if (reuse && base.length==2*bytes && bodyAngle==yaw && headAngle==headYaw) {
-        memcpy(s.depth,base.bytes,bytes);
-        memcpy(s.pixel,(const char *)base.bytes+bytes,bytes);
+    if (!rep) return nil;
+    size_t count=(size_t)n*n;
+    size_t bytes=count*sizeof(float);
+    BOOL onMain=NSThread.isMainThread;
+    float *depth=NULL;
+    if (onMain) {
+        if (tigerScratchCount<count) {
+            float *grown=realloc(tigerScratchDepth,bytes);
+            if (!grown) return nil;
+            tigerScratchDepth=grown;
+            tigerScratchCount=count;
+        }
+        depth=tigerScratchDepth;
     } else {
-        for(int i=0;i<n*n;i++){s.depth[i]=-100;s.pixel[i]=0;}
+        depth=malloc(bytes);
+        if (!depth) return nil;
+    }
+    Scene s={depth,(uint32_t *)rep.bitmapData,n,n,-1,n,-1,cos(yaw),sin(yaw),0,0,0};
+    // A single unoutlined pose and its Z buffer suffice for all tail-only
+    // frames (both idle sway and spring settle). Keep the tail depth-tested
+    // even when it swings behind the body.
+    BOOL reuse=motion && !run && (!act || act==21) && (n==144 || n==288) && onMain;
+    if (reuse && tigerBaseCache.length==2*bytes && tigerBaseBodyAngle==yaw && tigerBaseHeadAngle==headYaw) {
+        memcpy(s.depth,tigerBaseCache.bytes,bytes);
+        memcpy(s.pixel,(const char *)tigerBaseCache.bytes+bytes,bytes);
+        s.minX=tigerBaseMinX; s.maxX=tigerBaseMaxX;
+        s.minY=tigerBaseMinY; s.maxY=tigerBaseMaxY;
+    } else {
+        const simd_float4 far=-100.f;
+        size_t vec=count&~(size_t)3;
+        for(size_t i=0;i<vec;i+=4) *(simd_float4 *)(s.depth+i)=far;
+        for(size_t i=vec;i<count;i++) s.depth[i]=-100.f;
+        memset(s.pixel,0,bytes);
         Scene body=s;
         model(&body,phase,run,act,headYaw,motion,reuse);
+        s.minX=body.minX; s.maxX=body.maxX;
+        s.minY=body.minY; s.maxY=body.maxY;
         if (reuse) {
-            if (base.length!=2*bytes) base=[NSMutableData dataWithLength:2*bytes];
-            memcpy(base.mutableBytes,s.depth,bytes);
-            memcpy((char *)base.mutableBytes+bytes,s.pixel,bytes);
-            bodyAngle=yaw; headAngle=headYaw;
+            if (tigerBaseCache.length!=2*bytes) tigerBaseCache=[NSMutableData dataWithLength:2*bytes];
+            memcpy(tigerBaseCache.mutableBytes,s.depth,bytes);
+            memcpy((char *)tigerBaseCache.mutableBytes+bytes,s.pixel,bytes);
+            tigerBaseBodyAngle=yaw; tigerBaseHeadAngle=headYaw;
+            tigerBaseMinX=s.minX; tigerBaseMaxX=s.maxX;
+            tigerBaseMinY=s.minY; tigerBaseMaxY=s.maxY;
         }
     }
     if (reuse) tigerTail(&s,phase,run,act,motion);
     int edge=MAX(1,n/122);
-    for(int y=edge;y<n-edge;y++) for(int x=edge;x<n-edge;x++){
-        int i=y*n+x;
-        float z=s.depth[i],near=MAX(MAX(s.depth[i-edge],s.depth[i+edge]),MAX(s.depth[i-edge*n],s.depth[i+edge*n]));
-        if(near-z>.29f) s.pixel[i]=shade(ink,.96);
+    if (s.minX<=s.maxX && s.minY<=s.maxY) {
+        int y0=MAX(edge,s.minY-edge), y1=MIN(n-1-edge,s.maxY+edge);
+        int x0=MAX(edge,s.minX-edge), x1=MIN(n-1-edge,s.maxX+edge);
+        int rowOff=edge*n;
+        uint32_t outline=shade(ink,.96f);
+        for(int y=y0;y<=y1;y++){
+            const float *dr=s.depth+y*n;
+            uint32_t *pr=s.pixel+y*n;
+            for(int x=x0;x<=x1;x++){
+                float z=dr[x];
+                float near=fmaxf(fmaxf(dr[x-edge],dr[x+edge]),fmaxf(dr[x-rowOff],dr[x+rowOff]));
+                if(near-z>.29f) pr[x]=outline;
+            }
+        }
     }
-    free(s.depth);
+    if (!onMain) free(depth);
     NSImage *image=[[NSImage alloc] initWithSize:NSMakeSize(n,n)];
     [image addRepresentation:rep];
     return image;

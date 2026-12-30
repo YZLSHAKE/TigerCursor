@@ -7,9 +7,9 @@
 
 <img src="docs/tail.gif" width="680" alt="橘福福正面、侧面与背面的弧形摆尾演示">
 
-**macOS 14+ · Apple Silicon · 免费同人项目**
+**macOS 14+ · Apple Silicon · v0.1.1 · 免费同人项目**
 
-[下载 v0.1.0](https://github.com/YZLSHAKE/TigerCursor/releases/tag/v0.1.0)　·　[安装教程](#安装教程)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
+[下载 v0.1.1](https://github.com/YZLSHAKE/TigerCursor/releases/tag/v0.1.1)　·　[安装教程](#安装教程)　·　[更新亮点](#v011-更新亮点)　·　[赞赏支持](#赞赏支持)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
 
 </div>
 
@@ -19,20 +19,26 @@
 | :---: | :---: |
 | ![小幅移动时独立转头](docs/look.gif) | ![橘福福的待机动作](docs/idle.gif) |
 
-- **360° 跟随**　俯视角 3D 角色会随指针方向转身。可以在菜单栏切换 42、58、76 pt 三种大小。
-- **独立耳朵和尾巴**　两只耳朵能分开抖动，翘起的尾巴随动作左右摆动。
-- **小鱼干指针**　用鱼嘴尖对准目标。暂停、换到其他伙伴或正常退出时恢复原来的箭头。
+- **360° 跟随与多屏自适应**　俯视角 3D 角色会随指针方向转身，自适应所在显示器 60–120Hz 刷新率；菜单栏可随时切换 42、58、76 pt 三种大小。
+- **独立耳朵、物理尾巴与 14 种动作**　两只耳朵可分开抖动，三关节阻尼弹簧尾巴随动作惯性摆动；支持左键拍爪、右键挥手、中键欢呼、滚轮划爪、拖拽及多种闲置小动作。
+- **小鱼干指针**　用鱼嘴尖对准目标。暂停、换到其他伙伴或正常退出时自动恢复原来的箭头。
+
+## v0.1.1 更新亮点
+
+- **3D 渲染大幅提速**：优化正交 Z-Buffer 增量光栅化、凸球查表背面剔除与脏包围盒描边，并打通停步后尾巴弹簧回摆阶段的身体缓存——桌面行走渲染提速约 **2×**，尾巴回摆提速近 **16×**。
+- **静置画质与内存优化**：分离桌面（144px）与预览区（288px）静置帧缓存，消除静/动切换时的描边粗细跳变；关闭控制台后自动释放图鉴缩略图与 3D 缓存，常驻内存约 15 MiB。
+- **交互与稳定性修复**：修复控制台动作页首行按钮与分组栏重叠、切回橘福福预览状态未重置、减弱动画模式下小幅转向未及时刷新、闲置直接拖拽唤醒延迟，以及重复运行构建脚本时未清理旧产物目录的问题。
 
 ## 安装教程
 
-首版提供**源码构建包**。需要 Apple 芯片的 Mac、macOS 14 或更高版本，以及一份原版 PawCursor 2.4.1。无需购买或注册 TigerCursor 账号。
+正式版提供**源码构建包**。需要 Apple 芯片的 Mac、macOS 14 或更高版本，以及一份原版 PawCursor 2.4.1。无需购买或注册 TigerCursor 账号。
 
 1. 下载 [PawCursor 2.4.1 官方 Mac 版](https://github.com/miniongk/PawCursor/releases/tag/v2.4.1)，选择 `PawCursor-2.4.1-macOS-Universal.dmg`，把 `PawCursor.app` 拖到「应用程序」。先退出正在运行的 PawCursor 或 TigerCursor。
 2. 打开「终端」，运行 `xcode-select --install`。如果已安装开发者工具，可跳过这一步。首次安装请等系统完成后再继续。
-3. 下载 [TigerCursor-0.1.0-source.zip](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.1.0/TigerCursor-0.1.0-source.zip)，在「下载」文件夹中双击解压。打开终端执行以下命令。
+3. 下载 [TigerCursor-0.1.1-source.zip](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.1.1/TigerCursor-0.1.1-source.zip)，在「下载」文件夹中双击解压。打开终端执行以下命令。
 
 ```bash
-cd "$HOME/Downloads/TigerCursor-0.1.0" &&
+cd "$HOME/Downloads/TigerCursor-0.1.1" &&
 bash macos/Scripts/tiger.sh "/Applications/PawCursor.app" &&
 open -R "$PWD/bin/TigerCursor.app"
 ```
@@ -59,6 +65,14 @@ bin/TigerCursor.app/Contents/MacOS/PawCursor --stress-test
 ```
 
 </details>
+
+## 赞赏支持
+
+本项目所有功能完全免费。如果喜欢这只橘福福，欢迎点一颗 **Star** 支持；也可以通过下方二维码自愿赞赏维护者：
+
+| 微信赞赏 | 支付宝 |
+| :---: | :---: |
+| <img src="docs/sponsor-wechat.png" alt="微信赞赏码" width="180"/> | <img src="docs/sponsor-alipay.png" alt="支付宝赞赏码" width="180"/> |
 
 ## 致谢与许可
 

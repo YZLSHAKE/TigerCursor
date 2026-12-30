@@ -595,6 +595,9 @@ static NSInteger defaultLanguage(void) {
     if (index==6 && _custom) return _custom;
     return [self image:[NSString stringWithFormat:@"toy-%ld",(long)index]];
 }
+- (void)clearImageCache {
+    [_images removeAllObjects];
+}
 - (BOOL)importPNG:(NSURL *)url {
     // Store a small local copy, never an alias to an external image.
     CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,NULL);

@@ -111,7 +111,7 @@ enum { PCCat, PCBubu, PCBalls, PCDuo };
 - (NSImage *)image:(NSString *)baseName;
 - (NSImage *)thumb:(PCPick *)pick;
 - (NSImage *)toyImage:(NSInteger)index;
-
+- (void)clearImageCache;
 - (BOOL)importPNG:(NSURL *)url;
 - (NSInteger)gain:(NSInteger)kind;
 @end

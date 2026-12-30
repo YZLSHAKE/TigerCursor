@@ -1,5 +1,6 @@
 #import "App.h"
 #import "Tiger.h"
+#import "TigerMesh.h"
 #import <dlfcn.h>
 #import <malloc/malloc.h>
 #import <Carbon/Carbon.h>
@@ -88,6 +89,7 @@ static BOOL fishArrow(NSImage *fish) {
     NSTimer *_timer;
     PCTiger *_tiger;
     BOOL _tigerIdle, _fishActive;
+    NSInteger _screenHz;
 
     CFTimeInterval _last, _lastScroll, _lastPress[3], _pressedAt;
     NSPoint _cursor, _origin;
@@ -383,12 +385,15 @@ static BOOL fishArrow(NSImage *fish) {
     __weak PCApp *weak=self;
     // Wake on first motion. The idle timer is also a fallback if global events are unavailable.
     if (_tigerIdle && !_wakeMonitor) {
-        _wakeMonitor=[NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved handler:^(NSEvent *event){
+        NSEventMask wakeMask=NSEventMaskMouseMoved|NSEventMaskLeftMouseDragged|
+            NSEventMaskRightMouseDragged|NSEventMaskOtherMouseDragged;
+        _wakeMonitor=[NSEvent addGlobalMonitorForEventsMatchingMask:wakeMask handler:^(NSEvent *event){
             PCApp *app=weak;
             if (app && app->_tigerIdle) app->_timer.fireDate=NSDate.date;
         }];
     }
-    NSInteger hz=(_tiger && !_tigerIdle) ? MIN(120,MAX(60,NSScreen.mainScreen.maximumFramesPerSecond)) : 60;
+    NSInteger displayHz=_screenHz ?: NSScreen.mainScreen.maximumFramesPerSecond;
+    NSInteger hz=(_tiger && !_tigerIdle) ? MIN(120,MAX(60,displayHz)) : 60;
     _timer=[NSTimer timerWithTimeInterval:(_tigerIdle ? 1./20 : 1./hz) repeats:YES block:^(NSTimer *timer) {
         @autoreleasepool { [weak drawAt:CACurrentMediaTime()]; }
     }];
@@ -429,6 +434,8 @@ static BOOL fishArrow(NSImage *fish) {
         _sound=nil;
         _rear.canvas.picture=nil;
         _accessory.canvas.toy=nil;
+        [_model clearImageCache];
+        TigerMeshReleaseCache();
         // Wait until the just-closed gallery's autorelease pool drains.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{
             if (self->_tiger && !self->_studio) malloc_zone_pressure_relief(NULL,0);
@@ -454,6 +461,7 @@ static BOOL fishArrow(NSImage *fish) {
         // Direct menu switches bypass the studio, which normally releases the arrow.
         [self hidePet];
         _tiger=nil;
+        TigerMeshReleaseCache();
         if (!_testing) [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"UseOriginalPet"];
     }
     if (self.onStage && pick==_studio.draft)
@@ -652,7 +660,17 @@ static void showLayer(PCOverlay *window, ImagePlane plane, NSRect screen, double
     _down=down;
     double dt=_last ? now-_last : 1./60;
     BOOL moved=!NSEqualPoints(_cursor,p);
-    if (_display!=display) { _reset=YES; _display=display; }
+    if (_display!=display) {
+        _reset=YES;
+        _display=display;
+        NSInteger nextHz=MIN(120,MAX(60,screen.maximumFramesPerSecond));
+        if (_screenHz!=nextHz) {
+            _screenHz=nextHz;
+            if (_tiger && !_tigerIdle && _timer) {
+                [_timer invalidate]; _timer=nil; [self timer];
+            }
+        }
+    }
     if (stage && _studio.tigerPreview) {
         PCCanvas *v=_studio.stage;
         NSPoint aim=inside ? p : NSMakePoint(NSMidX(bounds),NSMidY(bounds));
