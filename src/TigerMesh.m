@@ -3,15 +3,19 @@
 // Small orthographic Z-buffer. Camera looks down onto +Y-up model, +Z forward.
 typedef simd_float3 V;
 #define P(x,y,z) ((V){x,y,z})
-typedef struct { float *depth; uint32_t *pixel; int n,minX,maxX,minY,maxY; float cs,sn,bob,tiltSin,tiltCos; } Scene;
+typedef struct { float *depth; uint32_t *pixel; int n,minX,maxX,minY,maxY; float cs,sn,bob,tiltSin,tiltCos,pitchSin,pitchCos; V offset; BOOL animal; } Scene;
 enum { gold=0xFFC656, light=0xFFE093, cream=0xFFF1DA, brown=0x914826, ink=0x382328,
        navy=0x423965, dark=0x383444, skin=0xFFE4D3, pink=0xFFAC9A, gray=0x746676 };
 static V project(Scene *s,V v) {
-    if (s->tiltSin) {
+    if(s->animal && s->pitchCos) {
+        float y=v.y*s->pitchCos+v.z*s->pitchSin;
+        v=P(v.x*s->tiltCos-y*s->tiltSin,y*s->tiltCos+v.x*s->tiltSin,v.z*s->pitchCos-v.y*s->pitchSin);
+    } else if (s->tiltSin) {
         float y=v.y-1.86f;
         v=P(v.x*s->tiltCos-y*s->tiltSin,1.86f+v.x*s->tiltSin+y*s->tiltCos,v.z);
     }
     float x=v.x*s->cs+v.z*s->sn, z=v.z*s->cs-v.x*s->sn, y=v.y-1.88+s->bob;
+    if(s->animal) {x+=s->offset.x; y+=s->offset.y; z+=s->offset.z;}
     return P(s->n*(.5f+x*.214f),s->n*(.5f-(.891f*y-.454f*z)*.214f),.454f*y+.891f*z);
 }
 static uint32_t shade(int c,float l) {
@@ -104,12 +108,14 @@ static void sweep(Scene *s,Ring *rings,int count,V axis,int slices) {
         if (j) for(int i=0;i<slices;i++) {
             int k=(i+1)%slices;
             V a=prev[i],b=prev[k],c=curr[i],d=curr[k];
-            V normal=simd_cross(d-a,c-b);
+            V u=d-a,v=c-b;
+            if(s->animal) { u.z*=s->n*.214f; v.z*=s->n*.214f; }
+            V normal=simd_cross(u,v);
             float len=simd_length(normal);
             if (len<1e-7) continue;
             float lit=simd_dot(normal,P(-.36f,-.75f,.54f))*(normal.z<0?-1:1)/len;
             float factor=lit<-.24f?.74f:lit<.12f?.85f:lit<.48f?.94f:1;
-            uint32_t fill=shade(q.color,factor);
+            uint32_t fill=shade(q.color,s->animal ? .78f+.22f*lit : factor);
             face(s,a,b,c,fill);face(s,b,d,c,fill);
         }
         memcpy(prev,curr,sizeof(V)*slices);
@@ -135,15 +141,17 @@ static void ball(Scene *s,V p,float x,float y,float z,int color){
         if (j) for(int i=0;i<slices;i++) {
             int k=(i+1)%slices;
             V a=prev[i],b=prev[k],c=curr[i],d=curr[k];
-            V normal=simd_cross(d-a,c-b);
+            V u=d-a,v=c-b;
+            if(s->animal) { u.z*=s->n*.214f; v.z*=s->n*.214f; }
+            V normal=simd_cross(u,v);
 #ifndef TIGER_EXPORT
             if (normal.z<=0) continue;
 #endif
             float len=simd_length(normal);
             if (len<1e-7) continue;
-            float lit=simd_dot(normal,P(-.36f,-.75f,.54f))*(normal.z<0?-1:1)/len;
+            float lit=simd_dot(normal,P(-.36f,-.75f,.54f))/len;
             float factor=lit<-.24f?.74f:lit<.12f?.85f:lit<.48f?.94f:1;
-            uint32_t fill=shade(color,factor);
+            uint32_t fill=shade(color,s->animal ? .78f+.22f*lit : factor);
             face(s,a,b,c,fill);face(s,b,d,c,fill);
         }
         memcpy(prev,curr,sizeof(V)*slices);
@@ -271,8 +279,195 @@ static void tigerTail(Scene *s,float phase,float run,int act,const TigerTail *mo
     ball(s,bow+.06f*normal,.104,.104,.096,navy);
     ball(s,bow+.145f*normal,.055,.055,.027,light);
 }
+// Lift and lower with zero endpoint velocity. Sweep only while the paw is raised.
+static V wave(float phase) {
+    float t=phase/M_PI, k=fminf(1,fminf(t,1-t)*4);
+    float up=k*k*(3-2*k), swing=sinf(phase*6)*up;
+    return P(.56f*up+.24f*swing,up*(1.02f-.06f*swing*swing),.5f*up);
+}
+
+// Quadrupeds use local head coordinates so a curious glance pivots at the neck.
+static void petHead(Scene *s,BOOL dog,BOOL midnight,int fur,float h,float z,float yaw,float pitch,float tilt,
+                    float blink,float pant,float twitch,int ear,float lick) {
+    s->offset=P(s->sn*z,h,s->cs*z);
+    s->cs=cosf(yaw); s->sn=sinf(yaw);
+    s->tiltSin=sinf(tilt); s->tiltCos=cosf(tilt);
+    s->pitchSin=sinf(pitch); s->pitchCos=cosf(pitch);
+    int white=midnight?0x453e50:0xfff4de,black=0x231b28;
+    float width=dog?1.08f:1.00f;
+    ball(s,P(0,0,0),width,.87,.88,fur);
+    for (int f=-1;f<=1;f+=2) {
+        float turn=f==ear?twitch:0;
+        float height=(dog?1.11f:1.30f)-turn*.55f;
+        V top=P(f*((dog?.79f:.87f)+turn),height,-.035);
+        Ring outer[]={{P(f*.62,.31,.02),.42,.31,fur},{P(f*.70,.68,0),.324,.255,fur},
+            {top+P(-.035*f,-.115,0),.135,.11,fur},{top,.048,.042,fur},{top+P(0,.023,0),0,0,fur}};
+        sweep(s,outer,5,P(0,0,1),18);
+        int lining=dog?0xa44a30:0xe58b94;
+        Ring inner[]={{P(.69*f,.52,.287),.21,.06,lining},{P(.72*f,.68,.249),.19,.044,lining},
+            {top+P(-.04*f,-.12,.117),.032,.025,0xffb592}};
+        sweep(s,inner,3,P(0,0,1),14);
+        if(dog) {
+            ball(s,P(.595*f,-.255,.388),.455,.388,.34,white);
+            ball(s,P(.46*f,.347,.708),.139,.075,.061,white);
+        } else {
+            ball(s,P(.685*f,-.20,.295),.344,.316,.328,fur);
+            for(int j=0;j<2;j++) {
+                Ring tuft[]={{P(.77*f,-.18-j*.12,.30),.165,.18,fur},
+                             {P((1.09-j*.065)*f,-.097-j*.19,.26),.012,.01,fur}};
+                sweep(s,tuft,2,P(0,0,1),10);
+            }
+        }
+        float x=(dog?.462f:.419f)*f,y=dog?.027:.04;
+        float eye=dog?.167:midnight?.249:.224, open=1-blink;
+        if(open>.10) {
+            ball(s,P(x,y,.791),eye+.021,(eye+.027)*open,.114,black);
+            ball(s,P(x,y-.012,.846),eye,eye*open,.091,dog?0x844222:midnight?0xffcf52:0xd5a959);
+            ball(s,P(x,y+.018,.893),eye*(midnight?.64:.72),eye*.89*open,.066,0x1a1620);
+            ball(s,P(x-.058,y+.088*open,.951),.055,.058*open,.026,0xffffff);
+            ball(s,P(x+.072,y-.071*open,.952),.024,.023*open,.014,white);
+        } else {
+            linkPart(s,P(x-.15,y-.035,.843),P(x,y+.022,.867),.027,black);
+            linkPart(s,P(x,y+.022,.867),P(x+.15,y-.035,.843),.027,black);
+        }
+        ball(s,P(.66*f,-.178,.712),.113,.044,.029,dog?0xf4a272:0xd67e88);
+        if(!dog) for(int j=0;j<3;j++) {
+            V a=P(.50*f,-.238-.063*j,.80),b=P((1.21-.05*j)*f,-.12-.156*j,.70);
+            linkPart(s,a,b,.012,0xffe5c7);
+        }
+    }
+    if(!dog && !midnight) {
+        Ring blaze[]={{P(0,-.36,.756),.41,.126,white},{P(0,-.16,.84),.21,.087,white},
+                      {P(0,.10,.846),.055,.049,white},{P(0,.32,.80),.015,.026,white}};
+        sweep(s,blaze,4,P(0,0,1),16);
+    }
+    float snout=dog?1.14:1.005;
+    if(dog) ball(s,P(0,-.32,.926),.393,.179,.174,black);
+    if(pant>.01 || lick>.01) {
+        float length=.065+.115*pant+.13*lick;
+        ball(s,P(-.094*lick,-.365-length*.39,snout-.035),.115,length,.071,0xf87989);
+        linkPart(s,P(0,-.38,snout+.036),P(0,-.396-length*.68,snout+.036),.011,0xcf4b64);
+    }
+    for(int f=-1;f<=1;f+=2) {
+        ball(s,P(.16*f,-.254,snout-.208),dog?.318:.244,.187,.20,white);
+        V prev=P(0,-.246,snout+.006);
+        for(int i=1;i<=5;i++) {
+            float u=i/5.f;
+            V v=P(.195*u*f,-.246-.082*sinf(u*M_PI*.92),snout+.006);
+            linkPart(s,prev,v,.014,midnight?0xe4acaa:0x522d31); prev=v;
+        }
+    }
+    ball(s,P(0,-.146,snout),dog?.153:.091,dog?.104:.062,.076,dog?black:0xeb8082);
+    ball(s,P(-.033,-.112,snout+.069),.031,.015,.014,dog?0xa198a2:0xffddc9);
+}
+
+static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerTail *motion,int coat) {
+    BOOL dog=coat==2, midnight=coat==3;
+    int fur=dog?0xe98a39:midnight?0x242135:0x373343, white=midnight?0x322e43:0xfff4de;
+    float q=act ? fmaxf(0,sinf(phase)) : 0, walk=run*sinf(phase);
+    float leap=act==26 ? q : 0;
+    float load=act==26 ? sinf(fminf(1,q*2.65f)*M_PI) : 0;
+    float gallop=fminf(1,fmaxf(0,(run-.69f)*4.6f));
+    float sleep=act==15?q:0, stretch=act==18?q:0;
+    float sniff=dog && act==23?q:0, wash=!dog && act==23?q:0;
+    float play=act==14?q:0, knead=!dog && act==19?q:0;
+    float crouch=stretch+.67*sniff+(!dog?.56*play:0);
+    float jump=dog?.32*play:.38*play*fmaxf(0,-cosf(phase));
+    float sit=(1-fminf(1,run*1.75f+2*leap))*(1-crouch)*(1-play)*(1-sleep);
+    float hip=1.14-.31*sit-.39*sleep+.14*stretch;
+    float chest=1.29+.09*sit-.52*crouch-.58*sleep-.115*knead;
+    float bodyWidth=dog?.77:.665;
+    s->bob=.035+jump-.22*load+run*(dog?.16:.085)*fabsf(sinf(phase))+.09*gallop*sinf(phase);
+    chest+=.11*leap+.07*gallop*cosf(phase);
+    hip+=.045*leap-.07*gallop*cosf(phase);
+    ball(s,P(0,hip,-.60),bodyWidth,.72,.82,fur);
+    ball(s,P(0,chest,-.031),bodyWidth*.94,.73,.846,fur);
+    ball(s,P(0,chest-.086,.39),bodyWidth*.72,.632,.466,white);
+
+    // Cat tail winds around the haunch; a Shiba carries a thick curled plume.
+    float sway=motion ? motion->sway.x*.52+motion->angle[2].x*.44 : 0;
+    float wag=(act==21?q*sinf(phase*(dog?9:4)):0)+walk*.26+sway;
+    Ring tail[21];
+    for(int j=0;j<=20;j++){
+        float u=j/20.f, bend=1.30*wag*u*u;
+        V v;
+        if(dog) {
+            float a=u*5.97f;
+            v=P(.66*u+.34*bend,hip+.25+.68*(1-cosf(a))-.41*u,-.94-.77*sinf(a)-.28*u);
+        } else {
+            float up=fminf(1,run+leap+(1-run)*(act==21?q:0));
+            float a=u*(midnight?1.66:2.79);
+            V rest=P(1.33*sinf(a),hip+.02-(hip-.35)*sinf(u*1.58)+.25*bend,-.71-(.47+.59*sinf(u*1.57))*cosf(a)+.42*u);
+            if(midnight) rest=P(-1.68*sinf(a),hip+.08-.58*sinf(u*2.8)+.45*u*u,-.74+.68*u*u);
+            V high=P(.43*sinf(4*u)+.43*bend,hip+1.94*sinf(1.68*u),-.83-.95*sinf(2.8*u));
+            v=rest+(high-rest)*up;
+            v.z+=.31*bend;
+            v.y+=.21f*u*u*wag;
+        }
+        float r=(dog?.28:.149)*(1-.18*u);
+        if(j>=18) r*=sqrtf(1-(j-18)*(j-18)/4.f);
+        tail[j]=(Ring){v,r,r,j>15?white:fur};
+    }
+    sweep(s,tail,21,dog?P(1,0,0):P(0,1,0),14);
+    for(int f=-1;f<=1;f+=2) {
+        for(int front=0;front<=1;front++) {
+            // Diagonal trot for the dog; hind paws follow the forepaws in a cat walk.
+            // At speed, pairs of paws gather into a bounding gait.
+            float a=phase+(f<0?M_PI-2.37*gallop:0)+(front?0:dog?M_PI:2.32+.70*gallop);
+            float stride=run*cosf(a), rise=run*fmaxf(0,-sinf(a));
+            float x=f*(front?.386:.455),z=front?.39:-.70;
+            V base=P(x,front?chest:hip,z);
+            V paw=P(x+.11*f*(!front)*sit,.295+rise*(dog?.34:.235),z+.17+stride*(dog?.46:.365));
+            paw.z+=stride*(.15+.24*gallop)+(front?.86:-.81)*leap;
+            paw.y+=rise*(.10+.13*gallop)+.65*leap+.22*load;
+            if (!front) {
+                paw.z+=.42*sit;
+                ball(s,base+P(.048*f,-.14,.055),.332,.47,.456,fur);
+            } else {
+                paw+=P(.08*f,.02,.66)*stretch;
+                paw+=P(0,.08,-.08)*sleep;
+                paw+=P(0,.11*(1+f*sinf(phase*7)),.30+.13*f*cosf(phase*7))*knead;
+                if(act==12) paw+=P(.10*f,.58+.09*f*cosf(phase*4),.36)*q;
+                if(act==13 && f==-1) paw+=P(.055,dog?.42:.32,dog?.54:.78)*q;
+                if(act==16 && f==1) paw+=dog ? P(.14,.59,.68)*q : P(.29,.55+.18*sinf(phase*5),.46)*q;
+                if(act==19 && dog) paw+=P(.08*f,.19*(1+f*sinf(phase*8)),.43+.24*f*cosf(phase*8))*q;
+                if(act==20 && !dog) paw+=P(0,.42+.17*f*sinf(phase*6),.39)*q;
+                if(f<0) paw+=P(.115,1.48+.25*sinf(5*phase),.83)*wash;
+                paw+=P(.10*f,.26,dog?.42:.63)*play;
+            }
+            V knee=(base+paw)*.5f+P(0,.018+.15*rise, (front?-1:1)*(.115+.17*rise));
+            float r=dog?.211:.169;
+            linkPart(s,base,knee,r,fur); ball(s,knee,r,r,r,fur);
+            linkPart(s,knee,paw,r*.89,fur);
+            ball(s,paw,.231,.188,.254,white);
+            for(int i=-1;i<=1;i++) ball(s,paw+P(i*.107,-.041,.138-.029*abs(i)),.093,.116,.126,white);
+        }
+    }
+    float throat=chest+.30;
+    int collar=dog?0x188c81:midnight?0x7871cf:0xd34143;
+    ball(s,P(0,throat,.225),.742,.174,.689,collar);
+    if(dog) {
+        Ring tie[]={{P(0,throat-.51,.886),.026,.044,collar},{P(0,throat-.06,.82),.444,.115,collar}};
+        sweep(s,tie,2,P(0,0,1),16);
+    }
+    ball(s,P(0,throat-.164,.945),.136,.139,.087,0xffbc35);
+    ball(s,P(-.034,throat-.126,1.018),.044,.04,.021,cream);
+    linkPart(s,P(-.054,throat-.189,1.026),P(.055,throat-.189,1.026),.014,brown);
+
+    float tilt=act==22?q*(dog?.39:.24):-.206*wash;
+    float pitch=.28-.32*crouch-.39*sniff-.24*wash;
+    float nod=sniff*(.064*cosf(phase*8)-.185)-.097*wash;
+    float pant=dog ? .20*(1-sleep)+.24*run+(act==20 ? q*(.54+.22*sinf(phase*9)):0) : 0;
+    if(act==20 && dog) pitch+=.10*q;
+    float blink=act==17?fminf(1,1.45*q):fminf(1,sleep+wash+.92*knead);
+    yaw+=sniff*.21*sinf(phase*4);
+    float twitch=q*(.235+.16*sinf(phase*5));
+    petHead(s,dog,midnight,fur,chest+1.035+nod,.35+.28*crouch,yaw,pitch,tilt,blink,pant,twitch,
+            act==24?-1:act==25?1:0,wash);
+}
+
 static void model(Scene *s,float phase,float run,int act,float headYaw,const TigerTail *motion,BOOL bodyOnly) {
-    float swing=run*sinf(phase),lift=run*fabsf(cosf(phase));
+    float swing=run*sinf(phase)*(1+.28*run),lift=run*fabsf(cosf(phase));
     float reach=act ? sinf(phase) : 0;
     float groom=act==23 ? fminf(1,reach*1.65f) : 0;
     float lick=groom*MAX(0,-cosf(6*phase));
@@ -306,7 +501,7 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         if(act==13 && sign==-1) paw+=P(.2,.42,1.12)*reach;
         if(act==16 && sign==1) {
             elbow+=P(.35,.28,.28)*reach;
-            paw+=P(.61+.20*sinf(phase*5),.96,.45)*reach;
+            paw+=wave(phase);
         }
         if(act==18) {
             elbow+=P(.36*f,.47,.21)*reach;
@@ -408,53 +603,40 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         {P(-.23,h+1.42,-.04),.05,.055,light},{P(-.34,h+1.28,-.04),.002,.002,gold}};
     sweep(s,curl,6,P(0,0,1),10);
 }
-static NSMutableData *tigerBaseCache;
-static float *tigerScratchDepth;
-static size_t tigerScratchCount;
-static double tigerBaseBodyAngle, tigerBaseHeadAngle;
-static int tigerBaseMinX, tigerBaseMaxX, tigerBaseMinY, tigerBaseMaxY;
-
-void TigerMeshReleaseCache(void) {
-    if (!NSThread.isMainThread) return;
-    tigerBaseCache=nil;
-    free(tigerScratchDepth);
-    tigerScratchDepth=NULL;
-    tigerScratchCount=0;
-}
-
-NSImage *TigerRender(double yaw,double phase,double run,int act,int n){
-    return TigerRenderLook(yaw,yaw,0,phase,run,act,n);
-}
-NSImage *TigerRenderLook(double yaw,double headYaw,const TigerTail *motion,double phase,double run,int act,int n){
+NSImage *TigerRenderLook(int kind, double yaw,double headYaw,const TigerTail *motion,double phase,double run,int act,int n){
     NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:n pixelsHigh:n
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:n*4 bitsPerPixel:32];
     if (!rep) return nil;
     size_t count=(size_t)n*n;
     size_t bytes=count*sizeof(float);
     BOOL onMain=NSThread.isMainThread;
+    static float *scratchDepth;
+    static size_t scratchCount;
     float *depth=NULL;
     if (onMain) {
-        if (tigerScratchCount<count) {
-            float *grown=realloc(tigerScratchDepth,bytes);
+        if (scratchCount<count) {
+            float *grown=realloc(scratchDepth,bytes);
             if (!grown) return nil;
-            tigerScratchDepth=grown;
-            tigerScratchCount=count;
+            scratchDepth=grown;
+            scratchCount=count;
         }
-        depth=tigerScratchDepth;
+        depth=scratchDepth;
     } else {
         depth=malloc(bytes);
         if (!depth) return nil;
     }
-    Scene s={depth,(uint32_t *)rep.bitmapData,n,n,-1,n,-1,cos(yaw),sin(yaw),0,0,0};
+    Scene s={depth,(uint32_t *)rep.bitmapData,n,n,-1,n,-1,cos(yaw),sin(yaw),0,0,0,0,0,P(0,0,0),kind!=0};
     // A single unoutlined pose and its Z buffer suffice for all tail-only
-    // frames (both idle sway and spring settle). Keep the tail depth-tested
-    // even when it swings behind the body.
-    BOOL reuse=motion && !run && (!act || act==21) && (n==144 || n==288) && onMain;
-    if (reuse && tigerBaseCache.length==2*bytes && tigerBaseBodyAngle==yaw && tigerBaseHeadAngle==headYaw) {
-        memcpy(s.depth,tigerBaseCache.bytes,bytes);
-        memcpy(s.pixel,(const char *)tigerBaseCache.bytes+bytes,bytes);
-        s.minX=tigerBaseMinX; s.maxX=tigerBaseMaxX;
-        s.minY=tigerBaseMinY; s.maxY=tigerBaseMaxY;
+    // frames (both idle sway and spring settle) at any desktop or stage size.
+    static NSMutableData *base;
+    static double bodyAngle,headAngle;
+    static int baseMinX,baseMaxX,baseMinY,baseMaxY;
+    BOOL reuse=!kind && motion && !run && (!act || act==21) && n<=288 && onMain;
+    if (reuse && base.length==2*bytes && bodyAngle==yaw && headAngle==headYaw) {
+        memcpy(s.depth,base.bytes,bytes);
+        memcpy(s.pixel,(const char *)base.bytes+bytes,bytes);
+        s.minX=baseMinX; s.maxX=baseMaxX;
+        s.minY=baseMinY; s.maxY=baseMaxY;
     } else {
         const simd_float4 far=-100.f;
         size_t vec=count&~(size_t)3;
@@ -462,16 +644,17 @@ NSImage *TigerRenderLook(double yaw,double headYaw,const TigerTail *motion,doubl
         for(size_t i=vec;i<count;i++) s.depth[i]=-100.f;
         memset(s.pixel,0,bytes);
         Scene body=s;
-        model(&body,phase,run,act,headYaw,motion,reuse);
+        if(kind) animal(&body,phase,run,act,headYaw,motion,kind);
+        else model(&body,phase,run,act,headYaw,motion,reuse);
         s.minX=body.minX; s.maxX=body.maxX;
         s.minY=body.minY; s.maxY=body.maxY;
         if (reuse) {
-            if (tigerBaseCache.length!=2*bytes) tigerBaseCache=[NSMutableData dataWithLength:2*bytes];
-            memcpy(tigerBaseCache.mutableBytes,s.depth,bytes);
-            memcpy((char *)tigerBaseCache.mutableBytes+bytes,s.pixel,bytes);
-            tigerBaseBodyAngle=yaw; tigerBaseHeadAngle=headYaw;
-            tigerBaseMinX=s.minX; tigerBaseMaxX=s.maxX;
-            tigerBaseMinY=s.minY; tigerBaseMaxY=s.maxY;
+            if (base.length!=2*bytes) base=[NSMutableData dataWithLength:2*bytes];
+            memcpy(base.mutableBytes,s.depth,bytes);
+            memcpy((char *)base.mutableBytes+bytes,s.pixel,bytes);
+            bodyAngle=yaw; headAngle=headYaw;
+            baseMinX=s.minX; baseMaxX=s.maxX;
+            baseMinY=s.minY; baseMaxY=s.maxY;
         }
     }
     if (reuse) tigerTail(&s,phase,run,act,motion);

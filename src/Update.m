@@ -1,4 +1,7 @@
-#import "App.h"
+#import "Update.h"
+static NSString *PCAppVersion(void) {
+    return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+}
 
 // Manual only. Never execute a release asset or trust a URL from the metadata.
 @implementation PCUpdates {
@@ -27,8 +30,8 @@
     [_task cancel];
     _task=nil;
 }
-- (void)check:(PCModel *)model {
-    if (_task || model.testing) return;
+- (void)check {
+    if (_task) return;
     NSURLRequest *request=[NSURLRequest requestWithURL:PCUpdates.metadataURL
         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12];
     __weak PCUpdates *weak=self;
@@ -40,7 +43,7 @@
         dispatch_async(dispatch_get_main_queue(),^{
             PCUpdates *owner=weak;
             if (!owner || !owner->_task) return;
-            BOOL zh=model.language<=1;
+            BOOL zh=[NSLocale.preferredLanguages.firstObject hasPrefix:@"zh"];
             NSAlert *alert=[NSAlert new];
             alert.messageText=[NSString stringWithFormat:@"TigerCursor  %@",PCAppVersion()];
             if (version) {

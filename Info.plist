@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>TigerCursor</string>
+<key>CFBundleDisplayName</key><string>TigerCursor</string>
+<key>CFBundleGetInfoString</key><string>免费的 macOS 桌面伙伴。轻移鼠标，伙伴会转头看你。移得远一些，它就迈步跟上。也可以在菜单栏挑个动作，或换上小鱼干指针。</string>
+<key>CFBundleExecutable</key><string>TigerCursor</string>
+<key>CFBundleIconFile</key><string>App.icns</string>
+<key>CFBundleIdentifier</key><string>local.pawcursor.tiger</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>10</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>

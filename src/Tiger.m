@@ -1,0 +1,322 @@
+#import "Tiger.h"
+#import "TigerMesh.h"
+
+@interface TuxedoCat : PCTiger @end
+@interface MidnightCat : TuxedoCat @end
+@interface Shiba : PCTiger @end
+
+@implementation PCTiger {
+    NSImage *_picture;
+    NSPoint _center,_velocity,_previousGoal;
+    CFTimeInterval _last, _active, _until, _started, _nextIdle;
+    NSInteger _gesture, _lastIdle;
+    BOOL _running, _turnBody;
+    TigerTail _tail;
+    double _gait,_yaw,_bodyYaw,_lastYaw,_lastBodyYaw,_phase,_lastRender,_lastStride,_pace,_gestureStart,_duration;
+    NSImage *_still,*_pose;
+    int _stillPixels;
+    NSInteger _lastPose;
+    CFTimeInterval _followAfter;
+    BOOL _following,_pursuing;
+    NSPoint _launch,_landing;
+    double _leapStart,_flightTime,_nextLeap,_speed;
+}
+
++ (NSArray<Class> *)companions { return @[PCTiger.class,TuxedoCat.class,Shiba.class,MidnightCat.class]; }
++ (NSArray<Class> *)catCoats { return @[TuxedoCat.class, MidnightCat.class]; }
++ (int)kind { return 0; }
++ (int)coat { return self.kind; }
++ (NSArray *)actionNames {
+    return @[@"双爪拖拽",@"拍爪",@"欢呼跳跃",@"打盹",@"挥手",@"眨眼",@"伸懒腰",@"向上划爪",@"向下划爪",@"摇尾巴",@"歪头",@"舔爪子",@"左耳轻抖",@"右耳轻抖"];
+}
++ (NSArray *)favorites { return @[@16,@22,@23,@21]; }
++ (NSString *)displayName { return @"橘福福"; }
++ (NSString *)tagline { return @"轻轻移动鼠标，看看她会怎么转头。"; }
++ (NSString *)profile { return @"爱摇尾巴，也爱趁你忙时打个盹。"; }
++ (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    double angle=pose==21 ? 2.55 : self.kind && (pose==18 || pose==23 || pose==14) ? -.6 : 0;
+    return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
+}
++ (double)duration:(NSInteger)gesture {
+    if (self.kind && gesture>=12 && gesture<=25) {
+        static const double times[][14]={
+            {1,.45,.75,2.1,.78,.89,1.75,2.35,1.16,1.85,1.25,2.34,.56,.56},
+            {.88,.53,.72,1.85,.96,.33,1.19,1.55,1.84,1.22,.98,1.48,.43,.43}
+        };
+        return times[self.kind-1][gesture-12];
+    }
+    if (gesture==16) return 1.18;
+    if (gesture==24 || gesture==25) return .55;
+    if (gesture>=21) return gesture==23 ? 1.85 : 1.45;
+    return gesture==13 ? .34 : gesture==17 ? .16 : gesture==18 || gesture==15 ? 1.2 : .6;
+}
+
+- (NSImage *)stillForPixels:(int)pixels {
+    if (!_still || _stillPixels!=pixels) {
+        _still=[self.class pose:0 phase:0 pixels:pixels];
+        _stillPixels=pixels;
+    }
+    return _still;
+}
+- (NSImage *)portrait {
+    return [self stillForPixels:_stage ? 288 : 176];
+}
+
+- (void)performGesture:(NSInteger)gesture at:(CFTimeInterval)now {
+    _idleGesture=NO;
+    _gesture=gesture;
+    _gestureStart=now;
+    _duration=[self.class duration:gesture];
+    _until=now+_duration;
+}
+
+// All positions use the host's top-left screen coordinates. Return YES when
+// the host can sleep between pointer checks without skipping an action.
+- (BOOL)step:(CFTimeInterval)now point:(NSPoint)p bounds:(NSRect)b
+       reset:(BOOL)reset buttons:(NSUInteger)buttons scroll:(NSInteger)scroll
+        drag:(BOOL)drag size:(NSInteger)size reduced:(BOOL)reduced {
+    size=MAX(0,MIN(2,size));
+    CGFloat side=_stage ? (CGFloat[]){126,175,220}[size] : (CGFloat[]){42,58,76}[size];
+    CGFloat half=side/2;
+    int kind=self.class.kind;
+    BOOL relaxed=_smart && !_stage;
+    CGFloat gap=half+(relaxed ? 28 : 7);
+    NSPoint target=NSMakePoint(fmin(b.size.width-half,fmax(half,p.x)),
+                               p.y>=side+7 ? p.y-half-7 : p.y+half+7);
+    if (_stage) target=NSMakePoint(fmin(b.size.width-half,fmax(half,p.x)),fmin(b.size.height-half,fmax(half,p.y)));
+    if (reset || !_last) {
+        _leapStart=_nextLeap=_speed=0; _gait=0; _followAfter=0; _following=NO;
+        _center=target; _active=now; _running=NO; _until=0; _phase=_pace=_lastStride=0;
+        _idleGesture=NO; _tailSway=NO; _nextIdle=0;
+    }
+    // Follow on a radius so a reversal never jumps across the pointer.
+    if (!_stage && !reset && _last) {
+        double vx=p.x-_center.x,vy=p.y-_center.y;
+        double len=hypot(vx,vy);
+        if (len>0.01) {
+            target.x=p.x-vx*gap/len;
+            target.y=p.y-vy*gap/len;
+            target.x=fmin(b.size.width-half,fmax(half,target.x));
+            target.y=fmin(b.size.height-half,fmax(half,target.y));
+        }
+    }
+    // Separate the departure radius from the stopping distance. A brief
+    // excursion that returns before the deadline never starts a chase.
+    if (relaxed && !reset && _last) {
+        double range=hypot(p.x-_center.x,p.y-_center.y);
+        double leave=gap+side*(kind==1 ? 1.95 : kind==2 ? 1.16 : 1.5);
+        if (drag || range<=gap+9 || (!_following && range<leave)) {
+            _followAfter=0; _following=NO;
+        } else if (!_following) {
+            if (!_followAfter) _followAfter=now+(kind==1 ? .78 : kind==2 ? .36 : .55);
+            _following=now>=_followAfter;
+        }
+        if (!_following) target=_center;
+    }
+    double dx=target.x-_center.x, dy=target.y-_center.y, distance=hypot(dx,dy);
+    // Keep feet planted for fine pointing. Once walking, leave a smaller
+    // gap so slow continuous travel still advances the gait.
+    double margin=_running || (relaxed && _following) ? 1.5 : 10;
+    BOOL moving=distance>margin+.001;
+    double dt=fmin(.05,fmax(0,now-_last));
+    // Never pay back time spent sleeping with a large first step.
+    if (moving && !_pursuing) dt=fmin(dt,1./60);
+    double vx=p.x-_center.x,vy=p.y-_center.y;
+    // Resolve the jump on the ground plane, adding the vertical arc only
+    // to the window. The shadow-free position remains the pursuit anchor.
+    if (drag || reduced) _leapStart=0;
+    if (kind==1 && !_stage && !_leapStart && !reset && !reduced && !drag &&
+        now>=_nextLeap && distance>fmax(225,side*4.4)) {
+        _leapStart=now; _launch=_center; _landing=target;
+        _flightTime=fmin(.56,.23+distance/2400.);
+        _nextLeap=now+_flightTime+.48;
+        _speed=_gait=_until=0; _idleGesture=NO;
+    }
+    double lift=0, jumpPhase=0;
+    BOOL jumping=_leapStart>0;
+    if (jumping) {
+        double elapsed=now-_leapStart;
+        double u=fmax(0,fmin(1,(elapsed-.075)/_flightTime));
+        double progress=u*u*(3-2*u);
+        _center.x=_launch.x+(_landing.x-_launch.x)*progress;
+        _center.y=_launch.y+(_landing.y-_launch.y)*progress;
+        lift=fmin(_center.y-half,side*1.12)*4*u*(1-u);
+        jumpPhase=M_PI*elapsed/(_flightTime+.155);
+        vx=_landing.x-_launch.x; vy=_landing.y-_launch.y;
+        moving=NO; _running=NO; _lastStride=0;
+        if (elapsed>=_flightTime+.155) { _leapStart=0; jumping=NO; }
+    }
+    double aim=hypot(vx,vy)>1 ? atan2(vx,vy) : _stage ? 0 : _yaw;
+    if (reset || !_last || reduced) {
+        _yaw=_bodyYaw=aim;
+        _turnBody=NO; _tail=(TigerTail){0};
+    }
+    double delta=remainder(aim-_yaw,2*M_PI);
+    _yaw=remainder(_yaw+delta*(1-exp(-26*dt)),2*M_PI);
+    // Use separate start and stop angles so the body stays still near the limit.
+    double neck=remainder(_yaw-_bodyYaw,2*M_PI);
+    if (fabs(neck)>40*M_PI/180) _turnBody=YES;
+    else if (fabs(neck)<8*M_PI/180) _turnBody=NO;
+    double turn=(moving || jumping || _turnBody) ? neck*(1-exp(-16*dt)) : 0;
+    _bodyYaw=remainder(_bodyYaw+turn,2*M_PI);
+    NSPoint before=_center;
+    BOOL wasSwinging=_tail.active;
+    BOOL turning=(fabs(delta)>.012 || _turnBody);
+    if (moving) {
+        if (!_running) { _started=now; _speed=0; }
+
+        if (reduced) {
+            _center=target;
+        } else {
+            // Adapted from PawCursor's src/Pursuit.cs: interpolate the goal
+            // and damp chase velocity in substeps no longer than 6 ms.
+            int steps=MAX(1,(int)ceil(dt/.006));
+            double h=dt/steps;
+            if (!_pursuing) _previousGoal=target;
+            for (int k=1;k<=steps;k++) {
+                double u=(double)k/steps;
+                double x=_previousGoal.x+(target.x-_previousGoal.x)*u-_center.x;
+                double y=_previousGoal.y+(target.y-_previousGoal.y)*u-_center.y;
+                double d=hypot(x,y);
+                if (d<.001) break;
+                double cap=relaxed ? fmin(1350,(kind==2?355:275)+2.5*d) : 2800;
+                double speed=fmin(cap,14*d);
+                double gain=1-exp(-(relaxed?19:29)*h);
+                _velocity.x+=(x*speed/d-_velocity.x)*gain;
+                _velocity.y+=(y*speed/d-_velocity.y)*gain;
+                double excess=(_velocity.x*x+_velocity.y*y)/d-15*d;
+                if (excess>0) {
+                    _velocity.x-=x*excess/d; _velocity.y-=y*excess/d;
+                }
+                _center.x=fmin(b.size.width-half,fmax(half,_center.x+h*_velocity.x));
+                _center.y=fmin(b.size.height-half,fmax(half,_center.y+h*_velocity.y));
+            }
+        }
+        double travel=hypot(_center.x-before.x,_center.y-before.y);
+        // Speed in body lengths per second. Longer strides absorb some of
+        // a sprint, while the cadence continues to rise without clipping.
+        double speed=travel/(side*fmax(dt,.001));
+        _speed+=(speed-_speed)*(1-exp(-23*dt));
+        double length=kind==1?.53:kind==2?.49:.46;
+        double maxCycles=kind==1?5.9:kind==2?6.4:5.6;
+        double cycles=speed/(length+_speed/maxCycles);
+        _phase=fmod(_phase+2*M_PI*fmin(cycles*dt,.20),2*M_PI);
+        _pace=.42+.58*_speed/(_speed+3.8);
+        _lastStride=now;
+    }
+    _previousGoal=target;
+    _pursuing=moving && !reduced;
+    if (!_pursuing) _velocity=NSZeroPoint;
+    if (!reduced && (moving || turn || wasSwinging || _running)) {
+        CGPoint travel=CGPointMake((_center.x-before.x)/side,(_center.y-before.y)/side);
+        TigerTailStep(&_tail,dt,turn,travel,_bodyYaw);
+    }
+    // Bridge sparse mouse events, then settle both feet before sleeping.
+    _running=moving || (_running && !reduced && now-_lastStride<.13);
+    if (relaxed && hypot(vx,vy)>gap+side) { buttons=0; scroll=0; drag=NO; }
+    BOOL input=jumping || moving || turning || drag || buttons || scroll;
+    if (input || reduced) {
+        if (_idleGesture) _until=0;
+        _idleGesture=NO;
+        _nextIdle=0;
+    }
+    if (input) _active=now;
+    if (buttons) [self performGesture:(buttons&1) ? 13 : (buttons&2) ? 16 : 14 at:now];
+    else if (scroll && now>=_until) [self performGesture:scroll<0 ? 19 : 20 at:now];
+    if (!input && !reduced && now>=_until) {
+        _idleGesture=NO;
+        if (!_nextIdle) _nextIdle=_active+2.5+arc4random_uniform(2001)/1000.;
+        // Leave the last two seconds free so an action never runs into sleep.
+        if (now>=_nextIdle && now-_active<16) {
+            static const NSInteger pool[][7]={{21,22,23,24,25,17,18},
+                {19,23,17,24,25,18,21},{20,22,23,21,18,24,25}};
+            const NSInteger *choices=pool[kind];
+            NSInteger count=_nextIdle-_active<5 ? 5 : 7;
+            NSInteger pick;
+            do { pick=choices[arc4random_uniform((uint32_t)count)]; } while (pick==_lastIdle);
+            [self performGesture:pick at:now];
+            _lastIdle=pick;
+            _idleGesture=YES;
+            _nextIdle=_until+3+arc4random_uniform(2501)/1000.;
+        }
+    }
+    // Reuse the 20 Hz idle timer. Fade out before sleep or on renewed input.
+    double rest=now-_active;
+    BOOL wasSwaying=_tailSway;
+    _tailSway=!reduced && rest>=.8 && rest<18;
+    double amp=_tailSway ? fmin(1,fmin((rest-.8)*2,18-rest)) : 0;
+    if (now<_until && _gesture==21) amp*=1-sin(M_PI*(now-_gestureStart)/_duration);
+    double period=kind==1 ? 3.6 : kind==2 ? 1.12 : 2.4;
+    double beat=fmod(now,period)*(2*M_PI/period);
+    simd_float2 targetSway=1.16f*amp*(simd_float2){sin(beat),cos(beat)};
+    _tail.sway+=(targetSway-_tail.sway)*(float)(1-exp(-15*dt));
+    if (reduced || (!_tailSway && simd_length_squared(_tail.sway)<.0001f))
+        _tail.sway=(simd_float2){0,0};
+    else _tailSway=YES;
+    _last=now;
+    int pose=jumping ? 26 : drag ? 12 : now<_until ? (int)_gesture : now-_active>18 ? 15 : 0;
+    BOOL curling=kind && pose==15 && now>=_until && rest<18.65 && !reduced;
+    if (kind) {
+        double speed=moving && !reduced ? _pace : 0;
+        _gait+=fmax(-dt*5,fmin(dt*7,speed-_gait));
+    }
+    BOOL gesture=pose && (pose!=15 || (kind && now<_until)) && !reduced;
+    BOOL animate=(_running || _gait>.001) && !reduced;
+    NSInteger key=pose ? pose : animate ? 1 : 0;
+    double interval=_idleGesture ? .041 : 0;
+    BOOL angleChanged=reduced && (fabs(remainder(_yaw-_lastYaw,2*M_PI))>.005 ||
+                                  fabs(remainder(_bodyYaw-_lastBodyYaw,2*M_PI))>.005);
+    int pixels=_stage ? 288 : (int)fmax(96,side*2);
+    if (!_pose || reset || _lastPose!=key || wasSwaying!=_tailSway || angleChanged ||
+        (_tailSway && now-_lastRender>=.045) || (wasSwinging && !_tail.active) ||
+        ((animate || gesture || curling || turning || _tail.active) && now-_lastRender>=interval)) {
+        _lastPose=key;
+        _lastRender=now;
+        _lastYaw=_yaw;
+        _lastBodyYaw=_bodyYaw;
+        if (!animate && !pose && !_tail.active && !_tailSway && fabs(_yaw)<.01 && fabs(_bodyYaw)<.01)
+            _pose=[self stillForPixels:pixels];
+        else {
+            double stride=animate && !pose ? _pace*fmin(1,(_lastStride+.13-now)/.08) : 0;
+            if (kind && animate && !pose) stride=_gait;
+            double t=pose==12 ? (kind ? M_PI_2 : now*8) : gesture ? M_PI*fmax(0,now-_gestureStart)/_duration : M_PI_2;
+            if (jumping) t=jumpPhase;
+            if (curling) t=M_PI_2*(rest-18)/.65;
+            double head=_yaw;
+            if (pose==23 && kind!=2) head+=remainder(_bodyYaw-_yaw,2*M_PI)*fmin(1,1.65*sin(t));
+            _pose=TigerRenderLook(self.class.coat,_bodyYaw,head,&_tail,pose ? t : _phase,stride,pose,pixels);
+        }
+    }
+    _picture=_pose;
+    double scale=_stage ? 2 : 1;
+    _rect=NSMakeRect(NSMinX(b)+round((_center.x-half)*scale)/scale,
+                     NSMaxY(b)-round((_center.y-half-lift)*scale)/scale-side,side,side);
+    return !jumping && !animate && !_running && !turning && !_tail.active && !drag && (_idleGesture || now>=_until);
+}
+@end
+
+@implementation TuxedoCat
++ (int)kind { return 1; }
++ (NSArray *)actionNames {
+    return @[@"抱住",@"轻拍",@"伏击扑跳",@"揣手打盹",@"招财爪",@"慢眨眼",@"弓背伸腰",@"踩奶",@"扑抓",@"甩尾尖",@"侧耳听",@"洗脸",@"左耳轻抖",@"右耳轻抖"];
+}
++ (NSArray *)favorites { return @[@19,@23,@14,@17]; }
++ (NSString *)displayName { return @"芝麻"; }
++ (NSString *)tagline { return @"喜欢踩奶、洗脸，盯准了才会追上来。"; }
+@end
+@implementation Shiba
++ (int)kind { return 2; }
++ (NSArray *)actionNames {
+    return @[@"抬前爪",@"击掌",@"跃起",@"趴下休息",@"握手",@"眨眼",@"邀玩鞠躬",@"刨地",@"吐舌喘气",@"摇卷尾",@"歪头听",@"低头嗅闻",@"左耳动动",@"右耳动动"];
+}
++ (NSArray *)favorites { return @[@18,@16,@23,@20]; }
++ (NSString *)displayName { return @"年糕"; }
++ (NSString *)tagline { return @"先嗅一嗅，再摇着卷尾巴邀你一起玩。"; }
+@end
+
+@implementation MidnightCat
++ (int)coat { return 3; }
++ (NSString *)displayName { return @"墨团"; }
++ (NSString *)tagline { return @"金眼小黑猫，尾尖一动就准备扑了。"; }
++ (NSArray *)favorites { return @[@21,@20,@22,@18]; }
+@end

@@ -1,0 +1,482 @@
+#import "Studio.h"
+
+static NSColor *color(unsigned c) {
+    return [NSColor colorWithSRGBRed:(c>>16)/255. green:((c>>8)&255)/255. blue:(c&255)/255. alpha:1];
+}
+static const unsigned ink=0x382f2a, muted=0x857971, orange=0xc84b1c, peach=0xffeee3;
+static void box(NSRect r,CGFloat radius,unsigned c) {
+    [color(c) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:r xRadius:radius yRadius:radius] fill];
+}
+static void text(NSString *s, CGFloat x,CGFloat y,CGFloat size,CGFloat weight,unsigned c) {
+    [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:weight],
+                                                      NSForegroundColorAttributeName:color(c)}];
+}
+static void centerText(NSString *s, CGFloat width,CGFloat y,CGFloat size,CGFloat weight,unsigned c) {
+    NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:weight],
+                          NSForegroundColorAttributeName:color(c)};
+    CGFloat w=[s sizeWithAttributes:attrs].width;
+    [s drawAtPoint:NSMakePoint(round((width-w)/2),y) withAttributes:attrs];
+}
+static void art(NSImage *image,NSRect rect) {
+    [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+}
+static void symbol(NSString *name, CGFloat x,CGFloat y,CGFloat size,unsigned c) {
+    NSImage *im=[[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
+        imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:color(c)]];
+    CGFloat scale=size/MAX(im.size.width,im.size.height);
+    CGFloat w=im.size.width*scale,h=im.size.height*scale;
+    art(im,NSMakeRect(x+(size-w)/2,y+(size-h)/2,w,h));
+}
+
+@interface Surface : NSView
+@end
+@implementation Surface
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirty {
+    [(self==self.window.contentView ? NSColor.whiteColor : NSColor.clearColor) setFill];
+    NSRectFillUsingOperation(dirty,NSCompositingOperationSourceOver);
+}
+@end
+
+@interface Tile : NSButton
+@property(copy) void (^paint)(NSRect);
+@end
+@implementation Tile
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirty {
+    self.paint(self.bounds);
+    if (self.highlighted) {
+        [[NSColor colorWithWhite:0 alpha:.075] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:12 yRadius:12] fill];
+    }
+}
+@end
+
+static Tile *button(NSView *parent,NSRect frame,NSString *title,id target,SEL action,NSInteger tag,void (^paint)(NSRect)) {
+    Tile *b=[[Tile alloc] initWithFrame:frame];
+    b.bordered=NO; b.title=title; b.target=target; b.action=action; b.tag=tag; b.paint=paint;
+    [b setAccessibilityLabel:title];
+    [parent addSubview:b];
+    return b;
+}
+static void heading(NSView *parent,NSString *title,CGFloat y) {
+    NSTextField *l=[NSTextField labelWithString:title];
+    l.font=[NSFont boldSystemFontOfSize:18]; l.textColor=color(ink);
+    l.frame=NSMakeRect(0,y,320,28); [parent addSubview:l];
+}
+static void scene(NSRect r) {
+    NSBezierPath *clip=[NSBezierPath bezierPathWithRoundedRect:r xRadius:20 yRadius:20];
+    [NSGraphicsContext saveGraphicsState];
+    [clip addClip];
+    [[[NSGradient alloc] initWithStartingColor:color(0xfff1d9) endingColor:color(0xffd4b6)] drawInRect:r angle:90];
+    [color(0xffe9d3) setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(-110,195,478,194)] fill];
+    [color(0xfff3e5) setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(64,214,418,164)] fill];
+
+    symbol(@"sparkle",44,65,21,0xf3ad55); symbol(@"sparkle",251,35,26,0xffffff);
+    symbol(@"sparkle",275,141,14,0xfff9ed); symbol(@"sparkle",28,165,12,0xffffff);
+    [NSGraphicsContext restoreGraphicsState];
+}
+
+@implementation Studio {
+    __weak id<StudioHost> host;
+    NSMenu *actionMenu;
+    NSArray<Class> *roster;
+    Class active, catCoat;
+    NSImage *fishIcon;
+    NSView *root,*page;
+    NSImageView *portrait;
+    NSView *shadow;
+    Tile *stage;
+    PCTiger *previewPet;
+    NSInteger tab,selectedSize;
+    BOOL stopped,useFish;
+    CADisplayLink *animation;
+    CFTimeInterval started;
+    NSInteger gesture;
+    NSMutableDictionary<NSString *,NSImage *> *thumbs;
+}
+- (instancetype)initWithHost:(id)owner actions:(NSMenu *)actions fish:(NSImage *)fish {
+    self=[super initWithContentRect:NSMakeRect(0,0,864,526)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
+        backing:NSBackingStoreBuffered defer:NO];
+    if (!self) return nil;
+    self.title=@"TigerCursor"; self.releasedWhenClosed=NO; self.delegate=self;
+    self.collectionBehavior=NSWindowCollectionBehaviorMoveToActiveSpace;
+    self.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    self.backgroundColor=NSColor.whiteColor;
+    host=owner; actionMenu=actions; fishIcon=fish;
+    thumbs=[NSMutableDictionary dictionary];
+    NSMutableArray *groups=[PCTiger.companions mutableCopy];
+    [groups removeObjectsInArray:PCTiger.catCoats];
+    [groups insertObject:PCTiger.catCoats.firstObject atIndex:1];
+    roster=groups;
+    NSString *saved=[NSUserDefaults.standardUserDefaults stringForKey:@"CatCoat"];
+    catCoat=[saved isEqual:NSStringFromClass(PCTiger.catCoats.lastObject)] ? PCTiger.catCoats.lastObject : PCTiger.catCoats.firstObject;
+    root=[[Surface alloc] initWithFrame:self.contentView.bounds]; self.contentView=root;
+    NSView *sidebar=[[Surface alloc] initWithFrame:NSMakeRect(0,0,364,526)];
+    sidebar.wantsLayer=YES; sidebar.layer.backgroundColor=color(0xfcfaf8).CGColor;
+    [root addSubview:sidebar];
+    __weak Studio *weak=self;
+    stage=button(sidebar,NSMakeRect(20,20,324,268),@"移动鼠标预览，点击互动",self,@selector(wave:),0,^(NSRect r){ scene(r); });
+    portrait=[[NSImageView alloc] initWithFrame:NSMakeRect(72,40,220,220)];
+    portrait.imageScaling=NSImageScaleProportionallyUpOrDown;
+    shadow=[NSView new]; shadow.wantsLayer=YES;
+    shadow.layer.backgroundColor=[color(0xc78b52) colorWithAlphaComponent:.21].CGColor;
+    [sidebar addSubview:shadow];
+    [sidebar addSubview:portrait];
+    Tile *hover=button(sidebar,stage.frame,@"互动",self,@selector(wave:),0,^(NSRect r){});
+    [hover addTrackingArea:[[NSTrackingArea alloc] initWithRect:stage.bounds
+        options:NSTrackingMouseEnteredAndExited|NSTrackingMouseMoved|NSTrackingActiveAlways
+        owner:self userInfo:nil]];
+    self.acceptsMouseMovedEvents=YES;
+    button(sidebar,NSMakeRect(22,299,320,72),@"伙伴状态",self,@selector(wave:),0,^(NSRect r){
+        Studio *s=weak; if (!s) return;
+        text([s->active displayName],0,3,22,NSFontWeightBold,ink);
+        box(NSMakeRect(236,5,84,24),12,s->stopped ? 0xeeeae6 : 0xe5f3e9);
+        text(s->stopped ? @"●  已暂停" : @"●  陪伴中",249,9,12,NSFontWeightMedium,s->stopped ? muted:0x30754e);
+        text([s->active tagline],0,40,13,NSFontWeightRegular,muted);
+    });
+    NSTextField *sizeLabel=[NSTextField labelWithString:@"伙伴大小"];
+    sizeLabel.frame=NSMakeRect(23,391,80,22); sizeLabel.textColor=color(ink); sizeLabel.font=[NSFont boldSystemFontOfSize:14];
+    [sidebar addSubview:sizeLabel];
+    for (int i=0;i<3;i++) {
+        NSString *name=@[@"小号",@"中号",@"大号"][i];
+        button(sidebar,NSMakeRect(109+i*80,382,74,36),name,self,@selector(resizePet:),i,^(NSRect r){
+            Studio *s=weak; BOOL on=s && s->selectedSize==i;
+            box(r,10,on ? peach : 0xf1eeeb);
+            text(name,23,9,13,NSFontWeightSemibold,on ? orange : ink);
+        });
+    }
+    Tile *done=button(sidebar,NSMakeRect(20,456,324,50),@"启用并回到桌面",self,@selector(enable:),0,^(NSRect r){
+        box(r,14,orange); symbol(@"desktopcomputer",86,15,20,0xffffff);
+        text(@"启用并回到桌面",117,14,16,NSFontWeightSemibold,0xffffff);
+    });
+    done.keyEquivalent=@"\r";
+    for (int i=0;i<4;i++) {
+        NSString *title=@[@"伙伴",@"动作",@"指针",@"设置"][i];
+        NSString *icon=@[@"pawprint.fill",@"sparkles",@"cursorarrow",@"gearshape"][i];
+        button(root,NSMakeRect(388+115*i,20,107,42),title,self,@selector(changeTab:),i,^(NSRect r){
+            Studio *s=weak; BOOL on=s && s->tab==i;
+            if (on) box(r,12,peach);
+            symbol(icon,24,12,18,on ? orange : muted);
+            text(title,51,11,15,NSFontWeightSemibold,on ? orange : muted);
+        });
+    }
+    NSBox *line=[NSBox new]; line.boxType=NSBoxSeparator; line.frame=NSMakeRect(388,78,452,1); [root addSubview:line];
+    page=[[Surface alloc] initWithFrame:NSMakeRect(388,98,452,408)]; [root addSubview:page];
+    [self center];
+    return self;
+}
+- (void)changeTab:(NSButton *)item {
+    tab=item.tag; [self reload];
+}
+- (void)resizePet:(NSButton *)sender { [host selectSize:sender.tag]; }
+- (void)selectPet:(NSButton *)sender {
+    Class choice=roster[sender.tag];
+    if (choice==PCTiger.catCoats.firstObject) choice=catCoat;
+    if (choice!=active) [host selectCompanion:choice];
+    [self wave:nil];
+}
+- (void)pointer:(NSButton *)sender {
+    if (useFish!=sender.tag) [host fish:sender];
+}
+- (void)wave:(id)sender { [self preview:16]; }
+- (void)play:(NSButton *)sender { [self preview:sender.tag]; }
+- (void)enable:(id)sender { [host enableAndClose]; }
+- (void)place:(NSRect)rect {
+    portrait.frame=rect;
+    CGFloat w=rect.size.width;
+    shadow.frame=NSMakeRect(NSMidX(rect)-w*.25,rect.origin.y+.84*w,.50*w,.06*w);
+    shadow.layer.cornerRadius=w*.03;
+}
+- (NSImage *)cachedPose:(Class)cls pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    NSString *key=[NSString stringWithFormat:@"%@-%ld-%.3f-%d",NSStringFromClass(cls),(long)pose,phase,pixels];
+    NSImage *im=thumbs[key];
+    if (!im) {
+        im=[cls pose:pose phase:phase pixels:pixels];
+        if (im) thumbs[key]=im;
+    }
+    return im;
+}
+- (void)stopPreview {
+    [animation invalidate]; animation=nil; gesture=0;
+    NSInteger idx=MAX(0,MIN(2,selectedSize));
+    CGFloat side=(CGFloat[]){126,175,220}[idx];
+    [self place:NSMakeRect(182-side/2,235-side*.87,side,side)];
+    portrait.image=[self cachedPose:active pose:0 phase:0 pixels:320];
+    previewPet=nil;
+}
+- (void)startPreview {
+    animation=[self displayLinkWithTarget:self selector:@selector(frame:)];
+    animation.preferredFrameRateRange=CAFrameRateRangeMake(30,60,60);
+    [animation addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+- (void)preview:(NSInteger)pose {
+    [self stopPreview];
+    gesture=pose; started=CACurrentMediaTime();
+    [self startPreview];
+}
+- (void)mouseEntered:(NSEvent *)event { [self mouseMoved:event]; }
+- (void)mouseMoved:(NSEvent *)event {
+    if (gesture || !self.visible || animation) return;
+    NSPoint location=[stage convertPoint:event.locationInWindow fromView:nil];
+    if (!NSPointInRect(location,stage.bounds)) return;
+    [self startPreview];
+}
+- (void)mouseExited:(NSEvent *)event { if (!gesture) [self stopPreview]; }
+- (BOOL)follow:(NSPoint)p time:(double)now {
+    NSRect bounds=stage.bounds;
+    BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if (!previewPet) {
+        previewPet=[active new]; previewPet.stage=YES;
+        [previewPet step:now-.02 point:NSMakePoint(162,134) bounds:bounds reset:YES buttons:0 scroll:0 drag:NO size:selectedSize reduced:reduced];
+    }
+    BOOL settled=[previewPet step:now point:p bounds:bounds reset:NO buttons:0 scroll:0 drag:NO size:selectedSize reduced:reduced];
+    NSRect frame=previewPet.rect;
+    frame.origin.x+=stage.frame.origin.x;
+    frame.origin.y=NSMaxY(stage.frame)-NSMaxY(frame);
+    [self place:frame];
+    portrait.image=previewPet.picture;
+    return settled;
+}
+- (void)frame:(CADisplayLink *)sender {
+    if (!self.visible || self.miniaturized) { [self stopPreview]; return; }
+    double now=sender.targetTimestamp;
+    if (!gesture) {
+        NSPoint p=[stage convertPoint:self.mouseLocationOutsideOfEventStream fromView:nil];
+        if (!NSPointInRect(p,stage.bounds)) { [self stopPreview]; return; }
+        if ([self follow:p time:now]) { [animation invalidate]; animation=nil; }
+        return;
+    }
+    double t=(now-started)/[active duration:gesture];
+    if (t>=1) { [self stopPreview]; return; }
+    portrait.image=[active pose:gesture phase:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? M_PI_2 : M_PI*t pixels:288];
+}
+- (void)windowWillClose:(NSNotification *)n { [self stopPreview]; }
+- (void)syncSize:(NSInteger)size paused:(BOOL)paused fish:(BOOL)fish companion:(Class)companion {
+    BOOL changed=selectedSize!=size || active!=companion;
+    if ([PCTiger.catCoats containsObject:companion]) catCoat=companion;
+    active=companion; selectedSize=size; stopped=paused; useFish=fish;
+    if (changed) [self stopPreview];
+    [self reload];
+}
+- (void)actionCard:(NSInteger)tag rect:(NSRect)r {
+    NSString *name=[actionMenu itemWithTag:tag].title;
+    NSImage *im=[self cachedPose:active pose:tag phase:M_PI_2 pixels:140];
+    button(page,r,name,self,@selector(play:),tag,^(NSRect b){
+        box(b,13,0xf8f6f4);
+        CGFloat w=MIN(b.size.width-4,b.size.height-25);
+        art(im,NSMakeRect((b.size.width-w)/2,0,w,w));
+        centerText(name,b.size.width,b.size.height-26,13,NSFontWeightMedium,ink);
+    });
+}
+- (void)changeCoat:(NSSegmentedControl *)sender {
+    NSInteger seg=sender.selectedSegment;
+    if (seg>=0 && seg<(NSInteger)PCTiger.catCoats.count)
+        [host selectCompanion:PCTiger.catCoats[seg]];
+}
+- (void)changeFollow:(NSSegmentedControl *)control {
+    host.smartFollow=control.selectedSegment==0;
+}
+- (void)companions {
+    heading(page,@"我的伙伴",0);
+    if ([PCTiger.catCoats containsObject:active]) {
+        NSTextField *label=[NSTextField labelWithString:@"花色"];
+        label.textColor=color(muted); label.frame=NSMakeRect(207,4,40,23); [page addSubview:label];
+        NSSegmentedControl *coat=[NSSegmentedControl segmentedControlWithLabels:@[@"黑白 · 芝麻",@"纯黑 · 墨团"]
+            trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeCoat:)];
+        coat.frame=NSMakeRect(241,-1,211,29);
+        coat.selectedSegment=[PCTiger.catCoats indexOfObject:active];
+        [page addSubview:coat];
+    }
+    NSView *grid=page;
+    if (roster.count>3) {
+        NSScrollView *list=[[NSScrollView alloc] initWithFrame:NSMakeRect(0,39,452,150)];
+        list.hasVerticalScroller=YES; list.drawsBackground=NO;
+        grid=[[Surface alloc] initWithFrame:NSMakeRect(0,0,452,151*((roster.count+2)/3))];
+        list.documentView=grid; [page addSubview:list];
+        Class group=active==catCoat ? PCTiger.catCoats.firstObject : active;
+        [grid scrollPoint:NSMakePoint(0,151*([roster indexOfObject:group]/3))];
+    }
+    for (NSUInteger i=0;i<roster.count;i++) {
+        BOOL cat=roster[i]==PCTiger.catCoats.firstObject;
+        Class c=cat ? catCoat : roster[i];
+        BOOL chosen=c==active;
+        NSString *name=cat ? @"猫咪" : [c displayName];
+        NSImage *im=[self cachedPose:c pose:c==PCTiger.class ? 16 : 0 phase:M_PI_2 pixels:216];
+        button(grid,NSMakeRect((i%3)*154,grid==page ? 39 : 151*(i/3),144,145),name,self,@selector(selectPet:),i,^(NSRect r){
+            box(r,15,chosen ? 0xf3864c : 0xf8f6f4);
+            if (chosen) box(NSInsetRect(r,2,2),13,0xfff5ec);
+            art(im,NSMakeRect(15,2,114,114));
+            centerText(name,r.size.width,113,15,NSFontWeightSemibold,ink);
+            if (chosen) symbol(@"checkmark.circle.fill",115,9,21,orange);
+        });
+    }
+    heading(page,@"常用动作",206);
+    button(page,NSMakeRect(352,202,100,32),@"全部动作",self,@selector(changeTab:),1,^(NSRect r){
+        text(@"全部动作",25,7,13,NSFontWeightMedium,orange); symbol(@"chevron.right",82,10,12,orange);
+    });
+    for (int i=0;i<4;i++) [self actionCard:[active favorites][i].integerValue rect:NSMakeRect(i*116,244,104,121)];
+    NSTextField *label=[NSTextField labelWithString:@"陪伴方式"];
+    label.frame=NSMakeRect(0,383,78,22); label.font=[NSFont boldSystemFontOfSize:14]; [page addSubview:label];
+    NSSegmentedControl *mode=[NSSegmentedControl segmentedControlWithLabels:@[@"智能陪伴",@"贴身跟随"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(changeFollow:)];
+    mode.frame=NSMakeRect(83,377,236,30);
+    mode.selectedSegment=host.smartFollow?0:1;
+    mode.toolTip=@"智能陪伴会先观察，鼠标移远一会儿再跟上。贴身跟随会立即追随。";
+    [page addSubview:mode];
+    NSTextField *hint=[NSTextField labelWithString:host.smartFollow?@"移远后再跟上":@"紧跟鼠标"];
+    hint.frame=NSMakeRect(324,383,128,20); hint.alignment=NSTextAlignmentRight; hint.textColor=color(muted);
+    [page addSubview:hint];
+}
+- (void)pointers {
+    heading(page,@"选择指针",0);
+    for (int i=0;i<2;i++) {
+        BOOL chosen=useFish==i;
+        NSString *title=i ? @"小鱼干" : @"系统箭头";
+        NSImage *im=fishIcon;
+        button(page,NSMakeRect(i*232,42,220,162),title,self,@selector(pointer:),i,^(NSRect r){
+            box(r,16,chosen ? 0xf3864c : 0xf8f6f4);
+            if (chosen) { box(NSInsetRect(r,2,2),14,0xfff5ec); symbol(@"checkmark.circle.fill",181,13,23,orange); }
+            CGFloat w=70*im.size.width/im.size.height;
+            if (i) art(im,NSMakeRect(110-w/2,30,w,70));
+            else symbol(@"cursorarrow",78,34,64,0x252328);
+            centerText(title,r.size.width,117,15,NSFontWeightSemibold,ink);
+        });
+    }
+    NSTextField *hint=[NSTextField wrappingLabelWithString:@"小鱼干的点击位置在鱼嘴尖。暂停陪伴或正常退出软件时，会恢复之前的箭头。"];
+    hint.frame=NSMakeRect(2,226,440,64); hint.textColor=color(muted); [page addSubview:hint];
+}
+- (void)repository:(id)sender {
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/YZLSHAKE/TigerCursor"]];
+}
+- (NSImageView *)supportImage:(NSInteger)index {
+    NSString *file=index ? @"WeChat" : @"Alipay";
+    NSImageView *v=[[NSImageView alloc] initWithFrame:NSMakeRect(0,0,320,320)];
+    v.imageScaling=NSImageScaleProportionallyUpOrDown;
+    NSURL *url=[NSBundle.mainBundle URLForResource:file withExtension:@"jpg"];
+    if (url) v.image=[[NSImage alloc] initByReferencingURL:url];
+    return v;
+}
+- (void)support:(NSButton *)sender {
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=sender.tag ? @"微信赞赏" : @"支付宝赞赏";
+    alert.informativeText=@"感谢支持！赞赏完全自愿，所有功能免费使用。";
+    alert.accessoryView=[self supportImage:sender.tag];
+    [alert addButtonWithTitle:@"关闭"];
+    [alert beginSheetModalForWindow:self completionHandler:nil];
+}
+- (void)settings {
+    heading(page,@"桌面与应用",0);
+    NSArray *titles=@[stopped ? @"恢复陪伴" : @"暂停陪伴",@"检查更新…",@"关于 TigerCursor",@"退出 TigerCursor"];
+    NSArray *icons=@[stopped ? @"play.fill" : @"pause.fill",@"arrow.triangle.2.circlepath",@"info.circle",@"power"];
+    for (int i=0;i<4;i++) {
+        SEL action=(SEL[]){@selector(pause:),@selector(check:),@selector(about:),@selector(terminate:)}[i];
+        button(page,NSMakeRect((i%2)*232,36+i/2*56,220,47),titles[i],i==3 ? NSApp : host,action,0,^(NSRect r){
+            box(r,11,0xf8f6f4); symbol(icons[i],14,14,18,orange);
+            text(titles[i],44,14,14,NSFontWeightMedium,ink);
+        });
+    }
+    heading(page,@"项目与支持",159);
+    button(page,NSMakeRect(0,195,452,44),@"GitHub 源仓库",self,@selector(repository:),0,^(NSRect r){
+        box(r,11,0xf8f6f4); symbol(@"chevron.left.forwardslash.chevron.right",15,12,20,ink);
+        text(@"GitHub 源仓库",45,12,14,NSFontWeightSemibold,ink);
+        text(@"YZLSHAKE/TigerCursor",248,13,13,NSFontWeightRegular,muted);
+        symbol(@"arrow.up.right",418,15,14,muted);
+    });
+    Tile *star=button(page,NSMakeRect(0,247,452,44),@"如果你喜欢我们的软件，请点 Star",self,@selector(repository:),0,^(NSRect r){
+        box(r,11,peach); symbol(@"star.fill",15,12,20,0xed941c);
+        text(@"如果你喜欢我们的软件，请点 Star",45,12,14,NSFontWeightSemibold,orange);
+        symbol(@"arrow.up.right",418,15,14,orange);
+    });
+    star.toolTip=@"打开 GitHub 仓库后，点击右上角的 Star";
+    for (int i=0;i<2;i++) {
+        NSString *name=i ? @"微信赞赏" : @"支付宝赞赏";
+        button(page,NSMakeRect(i*232,299,220,46),name,self,@selector(support:),i,^(NSRect r){
+            box(r,11,i ? 0xeaf8f0 : 0xeef5ff); unsigned c=i ? 0x167249 : 0x1968c8;
+            symbol(@"qrcode",16,13,20,c); text(name,45,13,14,NSFontWeightSemibold,c);
+        });
+    }
+    NSTextField *version=[NSTextField labelWithString:[NSString stringWithFormat:@"TigerCursor %@  ·  Build %@     免费使用，赞赏自愿。",
+        NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"],NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"]]];
+    version.frame=NSMakeRect(0,370,452,22); version.textColor=color(muted); [page addSubview:version];
+}
+- (void)reload {
+    for (NSView *v in [page.subviews copy]) [v removeFromSuperview];
+    for (NSView *v in root.subviews) v.needsDisplay=YES;
+    for (NSView *v in root.subviews.firstObject.subviews) v.needsDisplay=YES;
+    switch (tab) {
+        case 0: [self companions]; break;
+        case 1:
+            heading(page,@"动作预览",0);
+            for (int i=0;i<actionMenu.numberOfItems;i++)
+                [self actionCard:[actionMenu itemAtIndex:i].tag rect:NSMakeRect((i%5)*92,40+i/5*124,84,113)];
+            break;
+        case 2: [self pointers]; break;
+        case 3: [self settings]; break;
+    }
+}
+- (BOOL)capturePage:(NSInteger)index {
+    NSString *dir=NSProcessInfo.processInfo.environment[@"TIGER_QA"];
+    if (!dir) return YES;
+    NSBitmapImageRep *rep=[root bitmapImageRepForCachingDisplayInRect:root.bounds];
+    [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+    NSString *path=[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%ld.png",(long)index]];
+    return [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+}
+- (BOOL)testPages {
+    BOOL ok=portrait.image.valid;
+    for (int i=0;i<4;i++) {
+        tab=i; [self reload]; [self displayIfNeeded];
+        ok=ok && page.subviews.count>1;
+        ok=[self capturePage:i] && ok;
+    }
+    for (NSView *v in root.subviews) {
+        if ([v isKindOfClass:Tile.class] && v.tag==1) [(Tile *)v performClick:nil];
+    }
+    ok=ok && tab==1;
+    for (NSView *v in page.subviews) {
+        if (![v isKindOfClass:Tile.class]) continue;
+        [(Tile *)v performClick:nil];
+        ok=ok && animation!=nil && gesture==v.tag;
+    }
+    for (int i=0;i<2;i++) ok=ok && [self supportImage:i].image.valid;
+    tab=0; [self reload];
+    Class initial=active;
+    NSInteger originalSize=selectedSize;
+    for (Class c in PCTiger.companions) {
+        [host selectCompanion:c];
+        [self stopPreview];
+        ok=ok && [self capturePage:4+[PCTiger.companions indexOfObject:c]];
+        ok=ok && [[actionMenu itemWithTag:23].title isEqual:[c actionNames][11]];
+        CGFloat width=0;
+        for (int i=0;i<3;i++) {
+            [host selectSize:i];
+            ok=ok && active==c && portrait.frame.size.width>width;
+            width=portrait.frame.size.width;
+            double t=CACurrentMediaTime();
+            [self follow:NSMakePoint(30,70) time:t];
+            CGFloat left=NSMidX(portrait.frame);
+            for (int k=1;k<=8;k++) [self follow:NSMakePoint(294,210) time:t+k*.03];
+            ok=ok && portrait.image.valid && NSMidX(portrait.frame)>left && NSContainsRect(stage.frame,portrait.frame);
+            [self stopPreview];
+        }
+        for (int i=12;i<=25;i++) ok=ok && [c pose:i phase:M_PI_2 pixels:144].valid;
+    }
+    ok=ok && roster.count==3 && active==PCTiger.catCoats.lastObject;
+    for (NSView *v in page.subviews) {
+        if (![v isKindOfClass:NSSegmentedControl.class] || [(NSControl *)v action]!=@selector(changeCoat:)) continue;
+        NSSegmentedControl *selector=(NSSegmentedControl *)v;
+        selector.selectedSegment=0;
+        [self changeCoat:selector];
+        break;
+    }
+    ok=ok && active==PCTiger.catCoats.firstObject;
+    [host selectCompanion:initial]; [host selectSize:originalSize];
+    [self preview:16];
+    return ok && animation!=nil;
+}
+@end

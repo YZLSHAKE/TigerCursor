@@ -6,6 +6,4 @@ typedef struct {
     BOOL active;
 } TigerTail;
 void TigerTailStep(TigerTail *tail, double dt, double turn, CGPoint travel, double yaw);
-void TigerMeshReleaseCache(void);
-NSImage *TigerRender(double yaw, double stride, double run, int action, int pixels);
-NSImage *TigerRenderLook(double bodyYaw, double headYaw, const TigerTail *tail, double stride, double run, int action, int pixels);
+NSImage *TigerRenderLook(int kind, double bodyYaw, double headYaw, const TigerTail *tail, double stride, double run, int action, int pixels);

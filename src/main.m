@@ -1,0 +1,330 @@
+#import "Studio.h"
+#import "Fish.h"
+#import "Update.h"
+
+static NSImage *fishImage(void) {
+    return [NSImage imageWithSize:NSMakeSize(30,30) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSBezierPath *p=[NSBezierPath bezierPath];
+        [p moveToPoint:NSMakePoint(5,25)];
+        [p curveToPoint:NSMakePoint(20,12) controlPoint1:NSMakePoint(14,27) controlPoint2:NSMakePoint(20,21)];
+        [p lineToPoint:NSMakePoint(26,12)];
+        [p lineToPoint:NSMakePoint(22,8)];
+        [p lineToPoint:NSMakePoint(18,4)];
+        [p lineToPoint:NSMakePoint(18,10)];
+        [p curveToPoint:NSMakePoint(5,25) controlPoint1:NSMakePoint(9,10) controlPoint2:NSMakePoint(3,17)];
+        [p closePath];
+        [[NSColor colorWithSRGBRed:1 green:.74 blue:.30 alpha:1] setFill]; [p fill];
+        [[NSColor colorWithSRGBRed:.27 green:.14 blue:.09 alpha:1] set];
+        p.lineJoinStyle=NSLineJoinStyleRound; p.lineWidth=1.6; [p stroke];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(8,19,3,3)] fill];
+        [NSBezierPath strokeLineFromPoint:NSMakePoint(12,14) toPoint:NSMakePoint(16,18)];
+        return YES;
+    }];
+}
+
+// Synthetic pointer traces do not move the user's actual mouse.
+static BOOL checkFollow(Class cls) {
+    PCTiger *sample=[cls new];
+    sample.smart=YES;
+    CGFloat (^at)(double,CGFloat,BOOL)=^CGFloat(double t,CGFloat x,BOOL dragging){
+        [sample step:100+t point:NSMakePoint(x,t==0 ? 300 : 264) bounds:NSMakeRect(0,0,980,660)
+            reset:t==0 buttons:0 scroll:0 drag:dragging size:1 reduced:NO];
+        return NSMidX(sample.rect);
+    };
+    CGFloat start=at(0,220,NO);
+    if (at(.1,246,NO)!=start || at(.5,740,NO)!=start || at(.7,230,NO)!=start) return NO;
+    if (at(.9,770,YES)!=start || at(2,770,YES)!=start) return NO;
+    double first=0,peak=0,base=NSMidY(sample.rect);
+    for (int i=0;i<=100;i++) {
+        CGFloat x=at(2.1+.02*i,680+MIN(i,80),NO);
+        peak=fmax(peak,NSMidY(sample.rect)-base);
+        if (!first && x!=start) first=.02*i;
+    }
+    CGFloat settled=at(4.2,760,NO);
+    if (settled<660 || settled>715 || at(4.4,765,NO)!=settled) return NO;
+    sample.smart=NO;
+    BOOL cat=[PCTiger.catCoats containsObject:cls];
+    if (cat && (peak<52 || NSMidY(sample.rect)>base+4)) return NO;
+    if (!cat && peak>12) return NO;
+    CGFloat instant=at(4.5,settled-150,NO);
+    printf("%s delay %.2fs, stopped at %.0f, close follow %.0f\n",NSStringFromClass(cls).UTF8String,first,settled,instant);
+    if (!(first>=.34 && first<=(cat?.91:.82) && instant<settled)) return NO;
+    if (cat) {
+        for(int i=0;i<60;i++) {
+            [sample step:105+i/60. point:NSMakePoint(i?870:180,300) bounds:NSMakeRect(0,0,980,660)
+                reset:!i buttons:0 scroll:0 drag:NO size:1 reduced:YES];
+            if (NSMidY(sample.rect)>base+4) return NO;
+        }
+    }
+    return YES;
+}
+
+@interface TigerApp : NSObject <NSApplicationDelegate, StudioHost>
+@end
+@implementation TigerApp {
+    PCTiger *pet;
+    NSPanel *panel;
+    Studio *console;
+    NSMenu *sizes,*actions;
+    NSImageView *view;
+    NSStatusItem *status;
+    NSMenuItem *pauseItem,*fishItem;
+    PCUpdates *updates;
+    NSTimer *timer;
+    CADisplayLink *displayLink;
+    double lastTick;
+    NSInteger size,wheel;
+    NSUInteger down;
+    NSPoint last;
+    NSRect display;
+    BOOL paused,sleeping,inactive,reset,drag;
+    id monitor;
+}
+- (void)rate:(NSInteger)hz {
+    if (hz==60) {
+        if (displayLink) return;
+        [timer invalidate]; timer=nil;
+        displayLink=[panel displayLinkWithTarget:self selector:@selector(tick:)];
+        displayLink.preferredFrameRateRange=CAFrameRateRangeMake(30,60,60);
+        [displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+        return;
+    }
+    [displayLink invalidate]; displayLink=nil;
+    if (timer && fabs(timer.timeInterval-1./hz)<.0001) return;
+    [timer invalidate];
+    timer=[NSTimer timerWithTimeInterval:1./hz target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+    timer.tolerance=.08/hz;
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+}
+- (void)tick:(id)sender {
+    NSPoint mouse=NSEvent.mouseLocation;
+    if (console.visible && !console.miniaturized && NSPointInRect(mouse,console.frame)) {
+        if (panel.visible) [panel orderOut:nil];
+        [self rate:12]; reset=YES; wheel=0; drag=NO;
+        return;
+    }
+    NSScreen *screen=nil;
+    for (NSScreen *s in NSScreen.screens) if (NSPointInRect(mouse,s.frame)) { screen=s; break; }
+    if (!screen) return;
+    if (!NSEqualRects(display,screen.frame)) { display=screen.frame; reset=YES; }
+    NSPoint local=NSMakePoint(mouse.x-NSMinX(display),NSMaxY(display)-mouse.y);
+    NSUInteger pressed=NSEvent.pressedMouseButtons&7;
+    if (!(pressed&1)) drag=NO;
+    else if ((down&1) && !NSEqualPoints(last,mouse)) drag=YES;
+    double now=CACurrentMediaTime();
+    BOOL input=!NSEqualPoints(last,mouse) || pressed!=down || wheel;
+    if (input || reset) lastTick=now;
+    BOOL idle=[pet step:now point:local bounds:display reset:reset
+                buttons:pressed&~down scroll:wheel drag:drag size:size
+                reduced:NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
+    reset=NO; wheel=0; last=mouse; down=pressed;
+    if (view.image!=pet.picture) view.image=pet.picture;
+    if (!NSEqualRects(panel.frame,pet.rect)) [panel setFrame:pet.rect display:NO];
+    if (!panel.visible) [panel orderFrontRegardless];
+    [self rate:idle && now-lastTick>.24 ? (pet.idleGesture || pet.tailSway ? 21 : 12) : 60];
+}
+- (void)refresh {
+    BOOL run=!paused && !sleeping && !inactive;
+    if (run && fishItem.state==NSControlStateValueOn) {
+        if (!fishArrow(fishImage())) fishItem.state=NSControlStateValueOff;
+    } else fishArrow(nil);
+    [console syncSize:size paused:paused fish:fishItem.state companion:pet.class];
+    if (!run) {
+        [timer invalidate]; timer=nil;
+        [displayLink invalidate]; displayLink=nil;
+        [panel orderOut:nil];
+        return;
+    }
+    reset=YES; drag=NO; down=0; wheel=0;
+    [self tick:nil];
+}
+- (void)workspace:(NSNotification *)note {
+    if ([note.name isEqual:NSWorkspaceWillSleepNotification] ||
+        [note.name isEqual:NSWorkspaceScreensDidSleepNotification]) sleeping=YES;
+    if ([note.name isEqual:NSWorkspaceDidWakeNotification] ||
+        [note.name isEqual:NSWorkspaceScreensDidWakeNotification]) sleeping=NO;
+    if ([note.name isEqual:NSWorkspaceSessionDidResignActiveNotification]) inactive=YES;
+    if ([note.name isEqual:NSWorkspaceSessionDidBecomeActiveNotification]) inactive=NO;
+    [self refresh];
+}
+- (void)pause:(id)sender {
+    paused=!paused;
+    pauseItem.title=paused ? @"恢复陪伴" : @"暂停陪伴";
+    [self refresh];
+}
+- (void)fish:(id)sender {
+    fishItem.state=!fishItem.state;
+    [self refresh];
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"])
+        [NSUserDefaults.standardUserDefaults setBool:fishItem.state forKey:@"Fish"];
+}
+- (void)resize:(NSMenuItem *)item {
+    size=MAX(0,MIN(2,item.tag));
+    for (NSMenuItem *other in item.menu.itemArray) other.state=other==item;
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"])
+        [NSUserDefaults.standardUserDefaults setInteger:size forKey:@"TigerSize"];
+    [self refresh];
+}
+- (void)act:(NSMenuItem *)item {
+    if (paused) [self pause:nil];
+    if (console.visible) [console preview:item.tag];
+    [pet performGesture:item.tag at:CACurrentMediaTime()];
+    if (!paused && !sleeping && !inactive) [self rate:60];
+}
+- (void)selectSize:(NSInteger)index {
+    index=MAX(0,MIN(2,index));
+    [self resize:[sizes itemAtIndex:index]];
+}
+- (void)selectCompanion:(Class)companion {
+    BOOL smart=pet.smart;
+    pet=[companion new]; pet.smart=smart;
+    for (NSMenuItem *item in actions.itemArray) item.title=[companion actionNames][item.tag-12];
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
+        [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(companion) forKey:@"Companion"];
+        if ([PCTiger.catCoats containsObject:companion])
+            [NSUserDefaults.standardUserDefaults setObject:NSStringFromClass(companion) forKey:@"CatCoat"];
+    }
+    [self refresh];
+}
+- (BOOL)smartFollow { return pet.smart; }
+- (void)setSmartFollow:(BOOL)smart {
+    pet.smart=smart;
+    if (![NSProcessInfo.processInfo.arguments containsObject:@"--self-test"])
+        [NSUserDefaults.standardUserDefaults setBool:smart forKey:@"SmartFollow"];
+    [self refresh];
+}
+- (void)enableAndClose {
+    if (paused) [self pause:nil];
+    [console performClose:nil];
+}
+- (void)showConsole:(id)sender {
+    if (!console) {
+        console=[[Studio alloc] initWithHost:self actions:actions fish:fishImage()];
+        [console syncSize:size paused:paused fish:fishItem.state companion:pet.class];
+    }
+    [NSApp activate];
+    [console makeKeyAndOrderFront:nil];
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    [self showConsole:nil];
+    return NO;
+}
+- (void)about:(id)sender {
+    NSString *intro=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleGetInfoString"];
+    NSMutableParagraphStyle *style=[NSMutableParagraphStyle new];
+    style.alignment=NSTextAlignmentCenter;
+    NSAttributedString *credits=[[NSAttributedString alloc] initWithString:intro
+        attributes:@{NSParagraphStyleAttributeName:style, NSForegroundColorAttributeName:NSColor.labelColor,
+                     NSFontAttributeName:[NSFont systemFontOfSize:12]}];
+    [NSApp activate];
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{NSAboutPanelOptionCredits:credits}];
+}
+- (void)check:(id)sender { [updates check]; }
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
+    [prefs registerDefaults:@{@"TigerSize":@1,@"Fish":@YES,@"SmartFollow":@YES}];
+    size=[prefs integerForKey:@"TigerSize"];
+    if (size<0 || size>2) size=1;
+    Class saved=NSClassFromString([prefs stringForKey:@"Companion"] ?: @"");
+    pet=saved && [PCTiger.companions containsObject:saved] ? [saved new] : [PCTiger new]; updates=[PCUpdates new];
+    pet.smart=[prefs boolForKey:@"SmartFollow"];
+    panel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,58,58)
+        styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    panel.backgroundColor=NSColor.clearColor; panel.opaque=NO; panel.hasShadow=NO;
+    panel.ignoresMouseEvents=YES; panel.hidesOnDeactivate=NO; panel.level=NSFloatingWindowLevel+1;
+    panel.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorIgnoresCycle;
+    view=[[NSImageView alloc] initWithFrame:panel.contentView.bounds];
+    view.imageScaling=NSImageScaleProportionallyUpOrDown;
+    panel.contentView=view;
+    status=[NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    status.button.image=[NSImage imageWithSystemSymbolName:@"pawprint.fill" accessibilityDescription:@"TigerCursor"];
+    NSMenu *menu=[NSMenu new];
+    status.button.toolTip=@"TigerCursor · 桌面伙伴";
+    [menu addItemWithTitle:@"打开控制台…" action:@selector(showConsole:) keyEquivalent:@""];
+    [menu addItem:NSMenuItem.separatorItem];
+    sizes=[NSMenu new]; actions=[NSMenu new];
+    [menu addItemWithTitle:@"体型" action:nil keyEquivalent:@""].submenu=sizes;
+    [menu addItemWithTitle:@"动作" action:nil keyEquivalent:@""].submenu=actions;
+    for (int i=0;i<3;i++) {
+        NSMenuItem *m=[sizes addItemWithTitle:@[@"小 · 42 pt",@"中 · 58 pt",@"大 · 76 pt"][i] action:@selector(resize:) keyEquivalent:@""];
+        m.tag=i; m.state=i==size;
+    }
+    NSArray *names=[pet.class actionNames];
+    for (NSUInteger i=0;i<names.count;i++)
+        [actions addItemWithTitle:names[i] action:@selector(act:) keyEquivalent:@""].tag=i+12;
+    fishItem=[menu addItemWithTitle:@"小鱼干指针" action:@selector(fish:) keyEquivalent:@""];
+    fishItem.state=[prefs boolForKey:@"Fish"];
+    pauseItem=[menu addItemWithTitle:@"暂停陪伴" action:@selector(pause:) keyEquivalent:@""];
+    [menu addItem:NSMenuItem.separatorItem];
+    [menu addItemWithTitle:@"关于 TigerCursor" action:@selector(about:) keyEquivalent:@""];
+    [menu addItemWithTitle:@"检查更新…" action:@selector(check:) keyEquivalent:@""];
+    [menu addItemWithTitle:@"退出 TigerCursor" action:@selector(terminate:) keyEquivalent:@"q"];
+    status.menu=menu;
+    for (NSMenu *list in @[menu,sizes,actions])
+        for (NSMenuItem *m in list.itemArray) if (m.action && m.action!=@selector(terminate:)) m.target=self;
+    for (NSString *name in @[NSWorkspaceWillSleepNotification,NSWorkspaceDidWakeNotification,
+        NSWorkspaceScreensDidSleepNotification,NSWorkspaceScreensDidWakeNotification,
+        NSWorkspaceSessionDidResignActiveNotification,NSWorkspaceSessionDidBecomeActiveNotification])
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(workspace:) name:name object:nil];
+    NSEventMask wakeMask=NSEventMaskScrollWheel|NSEventMaskMouseMoved|
+        NSEventMaskLeftMouseDown|NSEventMaskRightMouseDown|NSEventMaskOtherMouseDown|
+        NSEventMaskLeftMouseDragged|NSEventMaskRightMouseDragged|NSEventMaskOtherMouseDragged;
+    monitor=[NSEvent addGlobalMonitorForEventsMatchingMask:wakeMask handler:^(NSEvent *event) {
+        if (event.type==NSEventTypeScrollWheel) {
+            if (event.momentumPhase!=NSEventPhaseNone) return;
+            CGFloat delta=event.scrollingDeltaY ?: event.scrollingDeltaX;
+            if (delta) self->wheel=delta>0 ? 1 : -1;
+        }
+        if (self->timer && self->panel.visible) [self rate:60];
+    }];
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
+        fishItem.state=NSControlStateValueOff;
+        [self refresh];
+        BOOL ok=panel.visible && panel.ignoresMouseEvents && view.image.valid && actions.itemArray.count==14;
+        [self pause:nil];
+        ok=ok && !panel.visible && !timer && !displayLink;
+        [self pause:nil];
+        ok=ok && panel.visible && view.image.valid && (timer.valid || displayLink);
+        [self showConsole:nil];
+        ok=ok && console.visible && [console testPages];
+        [self pause:nil];
+        [self enableAndClose];
+        [self tick:nil];
+        ok=ok && !console.visible && panel.visible;
+        [self applicationShouldHandleReopen:NSApp hasVisibleWindows:YES];
+        ok=ok && console.visible && (timer.valid || displayLink);
+        double start=CACurrentMediaTime();
+        [pet step:start point:NSMakePoint(300,300) bounds:NSMakeRect(0,0,800,600)
+            reset:YES buttons:0 scroll:0 drag:NO size:1 reduced:NO];
+        for (NSInteger i=0;i<14;i++) {
+            double now=start+i*3;
+            [pet performGesture:i+12 at:now];
+            for (int k=0;k<30;k++) {
+                [pet step:now+k/60. point:NSMakePoint(300,300) bounds:NSMakeRect(0,0,800,600)
+                    reset:NO buttons:0 scroll:0 drag:NO size:i%3 reduced:NO];
+                ok=ok && pet.picture.valid && NSContainsRect(NSMakeRect(0,0,800,600),pet.rect);
+            }
+        }
+        for (Class c in PCTiger.companions) ok=checkFollow(c) && ok;
+        printf("3 groups, 2 cat coats, 3 sizes, hover, 2 support images, 14 gestures, 420 frames, enable/close/reopen: %s\n",ok ? "OK" : "FAIL");
+        exit(ok ? 0 : 1);
+    }
+    [self refresh];
+    [self showConsole:nil];
+}
+- (void)applicationWillTerminate:(NSNotification *)note {
+    [displayLink invalidate]; [timer invalidate]; [updates stop]; fishArrow(nil);
+    if (monitor) [NSEvent removeMonitor:monitor];
+}
+@end
+
+int main(void) {
+    @autoreleasepool {
+        NSApplication *app=NSApplication.sharedApplication;
+        __attribute__((objc_precise_lifetime)) TigerApp *delegate=[TigerApp new];
+        app.delegate=delegate;
+        [app run];
+        return 0;
+    }
+}
