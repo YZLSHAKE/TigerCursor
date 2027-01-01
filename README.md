@@ -6,9 +6,9 @@
 
 **免费、轻量、可扩展的 macOS 桌面伙伴与自定义鼠标指针工具。**
 
-**v0.2.3 · macOS 14+ · Apple Silicon · 独立应用**
+**v0.2.4 · macOS 14+ · Apple Silicon · 独立应用**
 
-[下载正式版 DMG (v0.2.3)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.3/TigerCursor-0.2.3-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
+[下载正式版 DMG (v0.2.4)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.4/TigerCursor-0.2.4-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
 
 </div>
 
@@ -37,6 +37,7 @@ TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，�
 所有伙伴均支持：
 - **三档体型（1:1 真实预览）**：小号（42 pt）、中号（58 pt）、大号（76 pt），控制台预览与桌面显示保持 1:1 真实尺寸。
 - **角色描边与阴影连续滑动调节**：控制台和菜单栏均可自由调节 **角色描边粗细（0%–100%）** 与 **脚底落地阴影深浅（0%–100%）**，内置 3D 伙伴与自定义导入角色全部生效。
+- **开机自启动**：可在控制台「设置」页或菜单栏一键开启，登录 macOS 后自动在菜单栏静默启动陪伴，不弹出打扰窗口。
 - **两种陪伴方式**：
   - **智能陪伴（默认）**：小幅移动指针时留在原地不遮挡操作，移远片刻后再跟上，点击与滚轮随时响应，拖拽超 10 pt 自动进入双爪拖拽。
   - **贴身跟随**：实时紧跟指针移动。
@@ -70,7 +71,7 @@ TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，�
 ## 安装
 
 1. 如正在运行旧版 TigerCursor 或其他全局指针工具，请先从菜单栏正常退出。
-2. 下载 [TigerCursor-0.2.3-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.3/TigerCursor-0.2.3-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.3/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
+2. 下载 [TigerCursor-0.2.4-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.4/TigerCursor-0.2.4-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.4/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
 3. 从「应用程序」启动即可使用。
 
 > 本地构建使用临时签名，未经 Apple 公证，首次打开如遇系统拦截，请核实来源后在「系统设置 → 隐私与安全性」中允许打开（参考 [Apple 安全说明](https://support.apple.com/zh-cn/102445)）。全局鼠标指针替换依赖 macOS 私有接口，系统更新可能影响兼容性；如遇强制退出导致指针残留，注销并重新登录 macOS 即可恢复。
@@ -90,7 +91,7 @@ bin/TigerCursor.app/Contents/MacOS/TigerCursor --self-test
 制作 DMG 需安装 `dmgbuild`：
 
 ```bash
-dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.3-arm64.dmg
+dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.4-arm64.dmg
 ```
 
 </details>

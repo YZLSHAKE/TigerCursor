@@ -2,6 +2,7 @@
 
 @protocol StudioHost
 @property(nonatomic) BOOL smartFollow;
+@property(nonatomic) BOOL launchAtLogin;
 - (void)enableAndClose;
 - (void)selectSize:(NSInteger)index;
 - (void)selectOutlineWidth:(double)width liveOnly:(BOOL)liveOnly;

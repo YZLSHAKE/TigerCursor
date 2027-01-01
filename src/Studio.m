@@ -608,40 +608,64 @@ static void scene(NSRect r) {
     [alert addButtonWithTitle:@"关闭"];
     [alert beginSheetModalForWindow:self completionHandler:nil];
 }
+- (void)toggleLaunchAtLogin:(NSSwitch *)sender {
+    host.launchAtLogin=(sender.state==NSControlStateValueOn);
+    sender.state=host.launchAtLogin ? NSControlStateValueOn : NSControlStateValueOff;
+    [self reload];
+}
 - (void)settings {
     heading(page,@"桌面与应用",0);
+    BOOL autoOn=host.launchAtLogin;
+    button(page,NSMakeRect(0,32,452,44),@"开机自启动",self,@selector(toggleLaunchRow:),0,^(NSRect r){
+        box(r,11,autoOn ? 0xfff5ec : 0xf8f6f4);
+        symbol(@"sunrise.fill",14,12,20,autoOn ? orange : muted);
+        text(@"开机自启动",44,7,14,NSFontWeightSemibold,ink);
+        text(@"登录 macOS 后在菜单栏静默启动陪伴",44,24,11,NSFontWeightRegular,muted);
+    });
+    NSSwitch *autoSwitch=[NSSwitch new];
+    autoSwitch.frame=NSMakeRect(398,42,42,24);
+    autoSwitch.state=autoOn ? NSControlStateValueOn : NSControlStateValueOff;
+    autoSwitch.target=self;
+    autoSwitch.action=@selector(toggleLaunchAtLogin:);
+    autoSwitch.toolTip=@"开启后，每次登录 macOS 自动在菜单栏静默启动 TigerCursor";
+    [page addSubview:autoSwitch];
+
     NSArray *titles=@[stopped ? @"恢复陪伴" : @"暂停陪伴",@"检查更新…",@"关于 TigerCursor",@"退出 TigerCursor"];
     NSArray *icons=@[stopped ? @"play.fill" : @"pause.fill",@"arrow.triangle.2.circlepath",@"info.circle",@"power"];
     for (int i=0;i<4;i++) {
         SEL action=(SEL[]){@selector(pause:),@selector(check:),@selector(about:),@selector(terminate:)}[i];
-        button(page,NSMakeRect((i%2)*232,36+i/2*56,220,47),titles[i],i==3 ? NSApp : host,action,0,^(NSRect r){
-            box(r,11,0xf8f6f4); symbol(icons[i],14,14,18,orange);
-            text(titles[i],44,14,14,NSFontWeightMedium,ink);
+        button(page,NSMakeRect((i%2)*232,84+i/2*50,220,42),titles[i],i==3 ? NSApp : host,action,0,^(NSRect r){
+            box(r,11,0xf8f6f4); symbol(icons[i],14,12,18,orange);
+            text(titles[i],44,12,14,NSFontWeightMedium,ink);
         });
     }
-    heading(page,@"项目与支持",159);
-    button(page,NSMakeRect(0,195,452,44),@"GitHub 源仓库",self,@selector(repository:),0,^(NSRect r){
-        box(r,11,0xf8f6f4); symbol(@"chevron.left.forwardslash.chevron.right",15,12,20,ink);
-        text(@"GitHub 源仓库",45,12,14,NSFontWeightSemibold,ink);
-        text(@"YZLSHAKE/TigerCursor",248,13,13,NSFontWeightRegular,muted);
-        symbol(@"arrow.up.right",418,15,14,muted);
+    heading(page,@"项目与支持",186);
+    button(page,NSMakeRect(0,218,452,40),@"GitHub 源仓库",self,@selector(repository:),0,^(NSRect r){
+        box(r,11,0xf8f6f4); symbol(@"chevron.left.forwardslash.chevron.right",15,10,19,ink);
+        text(@"GitHub 源仓库",45,11,14,NSFontWeightSemibold,ink);
+        text(@"YZLSHAKE/TigerCursor",248,12,13,NSFontWeightRegular,muted);
+        symbol(@"arrow.up.right",418,13,14,muted);
     });
-    Tile *star=button(page,NSMakeRect(0,247,452,44),@"如果你喜欢我们的软件，请点 Star",self,@selector(repository:),0,^(NSRect r){
-        box(r,11,peach); symbol(@"star.fill",15,12,20,0xed941c);
-        text(@"如果你喜欢我们的软件，请点 Star",45,12,14,NSFontWeightSemibold,orange);
-        symbol(@"arrow.up.right",418,15,14,orange);
+    Tile *star=button(page,NSMakeRect(0,266,452,40),@"如果你喜欢我们的软件，请点 Star",self,@selector(repository:),0,^(NSRect r){
+        box(r,11,peach); symbol(@"star.fill",15,10,19,0xed941c);
+        text(@"如果你喜欢我们的软件，请点 Star",45,11,14,NSFontWeightSemibold,orange);
+        symbol(@"arrow.up.right",418,13,14,orange);
     });
     star.toolTip=@"打开 GitHub 仓库后，点击右上角的 Star";
     for (int i=0;i<2;i++) {
         NSString *name=i ? @"微信赞赏" : @"支付宝赞赏";
-        button(page,NSMakeRect(i*232,299,220,46),name,self,@selector(support:),i,^(NSRect r){
+        button(page,NSMakeRect(i*232,314,220,42),name,self,@selector(support:),i,^(NSRect r){
             box(r,11,i ? 0xeaf8f0 : 0xeef5ff); unsigned c=i ? 0x167249 : 0x1968c8;
-            symbol(@"qrcode",16,13,20,c); text(name,45,13,14,NSFontWeightSemibold,c);
+            symbol(@"qrcode",16,11,19,c); text(name,45,11,14,NSFontWeightSemibold,c);
         });
     }
     NSTextField *version=[NSTextField labelWithString:[NSString stringWithFormat:@"TigerCursor %@  ·  Build %@     免费使用，赞赏自愿。",
         NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"],NSBundle.mainBundle.infoDictionary[@"CFBundleVersion"]]];
-    version.frame=NSMakeRect(0,370,452,22); version.textColor=color(muted); [page addSubview:version];
+    version.frame=NSMakeRect(0,372,452,22); version.textColor=color(muted); [page addSubview:version];
+}
+- (void)toggleLaunchRow:(id)sender {
+    host.launchAtLogin=!host.launchAtLogin;
+    [self reload];
 }
 - (void)reload {
     for (NSView *v in [page.subviews copy]) [v removeFromSuperview];

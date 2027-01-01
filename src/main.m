@@ -182,7 +182,7 @@ static BOOL checkFollow(Class cls) {
     NSMenu *sizes,*outlines,*shadows,*actions,*pointersMenu;
     NSImageView *view;
     NSStatusItem *status;
-    NSMenuItem *pauseItem;
+    NSMenuItem *pauseItem,*launchItem;
     NSArray<NSImage *> *pointerArt;
     NSImage *customPointer;
     PCUpdates *updates;
@@ -399,6 +399,65 @@ static BOOL checkFollow(Class cls) {
         [NSUserDefaults.standardUserDefaults setBool:smart forKey:@"SmartFollow"];
     [self refresh];
 }
+- (NSString *)launchAgentPath {
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--self-test"]) {
+        return [NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"TigerCursor-SelfTest-%d-launch.plist",getpid()]];
+    }
+    NSString *lib=NSSearchPathForDirectoriesInDomains(NSLibraryDirectory,NSUserDomainMask,YES).firstObject;
+    return [[lib stringByAppendingPathComponent:@"LaunchAgents"]
+        stringByAppendingPathComponent:@"local.pawcursor.tiger.plist"];
+}
+- (BOOL)launchAtLogin {
+    return [NSFileManager.defaultManager fileExistsAtPath:[self launchAgentPath]];
+}
+- (void)syncLaunchMenu {
+    launchItem.state=self.launchAtLogin ? NSControlStateValueOn : NSControlStateValueOff;
+}
+- (void)setLaunchAtLogin:(BOOL)enabled {
+    BOOL selfTest=[NSProcessInfo.processInfo.arguments containsObject:@"--self-test"];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *plistPath=[self launchAgentPath];
+    if (!enabled) {
+        [fm removeItemAtPath:plistPath error:nil];
+        [self syncLaunchMenu];
+        return;
+    }
+    NSString *execPath=NSBundle.mainBundle.executablePath;
+    if ([execPath hasPrefix:@"/Volumes/"]) {
+        NSString *installed=@"/Applications/TigerCursor.app/Contents/MacOS/TigerCursor";
+        if ([fm isExecutableFileAtPath:installed]) {
+            execPath=installed;
+        } else if (!selfTest) {
+            NSAlert *alert=[NSAlert new];
+            alert.messageText=@"请先将 TigerCursor 拖入「应用程序」";
+            alert.informativeText=@"当前正从磁盘映像（DMG）运行，无法直接开启开机自启动。请先将 TigerCursor.app 复制到「应用程序」文件夹后再开启。";
+            [alert addButtonWithTitle:@"好"];
+            [alert runModal];
+            [self syncLaunchMenu];
+            return;
+        }
+    }
+    if (!execPath.length) return;
+    [fm createDirectoryAtPath:plistPath.stringByDeletingLastPathComponent
+        withIntermediateDirectories:YES attributes:nil error:nil];
+    NSDictionary *agent=@{
+        @"Label":@"local.pawcursor.tiger",
+        @"ProgramArguments":@[execPath,@"--autostart"],
+        @"RunAtLoad":@YES,
+        @"ProcessType":@"Interactive",
+        @"LimitLoadToSessionType":@[@"Aqua"]
+    };
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:agent
+        format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+    if (data) [data writeToFile:plistPath atomically:YES];
+    [self syncLaunchMenu];
+}
+- (void)toggleLaunchAtLogin:(id)sender {
+    self.launchAtLogin=!self.launchAtLogin;
+    if (console) [console syncSize:size outlineWidth:outlineWidth shadowStrength:shadowStrength
+                            paused:paused pointerMode:pointerMode customPointer:customPointer companion:pet];
+}
 - (void)enableAndClose {
     if (paused) [self pause:nil];
     [console performClose:nil];
@@ -505,6 +564,8 @@ static BOOL checkFollow(Class cls) {
     pointersMenu.autoenablesItems=NO;
     [self syncPointerMenu];
     pauseItem=[menu addItemWithTitle:@"暂停陪伴" action:@selector(pause:) keyEquivalent:@""];
+    launchItem=[menu addItemWithTitle:@"开机自启动" action:@selector(toggleLaunchAtLogin:) keyEquivalent:@""];
+    [self syncLaunchMenu];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"关于 TigerCursor" action:@selector(about:) keyEquivalent:@""];
     [menu addItemWithTitle:@"检查更新…" action:@selector(check:) keyEquivalent:@""];
@@ -594,12 +655,23 @@ static BOOL checkFollow(Class cls) {
         }
         for (Class c in PCTiger.companions) ok=checkFollow(c) && ok;
         for (NSImage *p in pointerArt) ok=ok && p.valid;
+        // Test Launch at Login plist creation & cleanup (isolated temp path)
+        self.launchAtLogin=YES;
+        NSDictionary *agentPlist=[NSDictionary dictionaryWithContentsOfFile:[self launchAgentPath]];
+        NSArray *agentArgs=agentPlist[@"ProgramArguments"];
+        ok=ok && self.launchAtLogin && [agentPlist[@"Label"] isEqual:@"local.pawcursor.tiger"] &&
+           [agentPlist[@"RunAtLoad"] boolValue] && [agentArgs containsObject:@"--autostart"];
+        self.launchAtLogin=NO;
+        ok=ok && !self.launchAtLogin && ![NSFileManager.defaultManager fileExistsAtPath:[self launchAgentPath]];
         [PCTiger cleanupTemporaryStorage];
-        printf("6 groups, 9 built-in pets, 6 built-in pointers, custom pet+pointer import, 14 gestures, 420 frames: %s\n",ok ? "OK" : "FAIL");
+        printf("6 groups, 9 built-in pets, 6 built-in pointers, custom pet+pointer import, launch-at-login, 14 gestures, 420 frames: %s\n",ok ? "OK" : "FAIL");
         exit(ok ? 0 : 1);
     }
+    // Keep LaunchAgent path updated if user already enabled Launch at Login and moved/updated the app
+    if (self.launchAtLogin) self.launchAtLogin=YES;
     [self refresh];
-    [self showConsole:nil];
+    BOOL autostart=[NSProcessInfo.processInfo.arguments containsObject:@"--autostart"];
+    if (!autostart) [self showConsole:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)note {
     [displayLink invalidate]; [timer invalidate]; [updates stop]; fishArrow(nil);
