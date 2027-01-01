@@ -6,9 +6,9 @@
 
 **免费、轻量、可扩展的 macOS 桌面伙伴与自定义鼠标指针工具。**
 
-**v0.2.4 · macOS 14+ · Apple Silicon · 独立应用**
+**v0.2.5 · macOS 14+ · Apple Silicon · 独立应用**
 
-[下载正式版 DMG (v0.2.4)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.4/TigerCursor-0.2.4-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
+[下载正式版 DMG (v0.2.5)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.5/TigerCursor-0.2.5-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
 
 </div>
 
@@ -22,11 +22,12 @@ TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，�
 
 ## 可替换的伙伴角色
 
-目前内置 **6 组 / 9 款** 实时 3D 伙伴，并支持无上限导入个人自定义角色（后续将持续更新更多内置角色）：
+目前内置 **7 组 / 10 款** 实时 3D 伙伴，并支持无上限导入个人自定义角色（后续将持续更新更多内置角色）：
 
 | 角色分组 | 款式 / 毛色 | 支持动作与特性 |
 | --- | --- | --- |
 | **橘福福** | 3D 俯视角角色（360° 转向） | 独立双耳轻抖、物理弹簧摆尾、挥手/歪头/拍爪等 14 种动作 |
+| **千夏** | 3D 俯视角角色（《绝区零》妄想天使） | 薄荷色物理垂坠高马尾与青绿蝴蝶结、X 发卡/粉蓝发夹、背部迷你天使翅膀、不对称腿环与堆堆袜，14 种专属偶像互动动作 |
 | **猫咪** | 3 款花色：**黑白「芝麻」** / **纯黑「墨团」** / **橘猫「橘宝」** | 踩奶、洗脸、弓背伸腰、揣手打盹，远距离自动蓄力扑跳 |
 | **柴犬** | **「年糕」** | 低头嗅闻、邀玩鞠躬、握手、摇卷尾、吐舌喘气等 14 种动作 |
 | **赤狐** | **「小赤」** | 黑尖大耳、黑袜四爪、雪白尖蓬松大尾巴，14 种专属互动动作 |
@@ -71,7 +72,7 @@ TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，�
 ## 安装
 
 1. 如正在运行旧版 TigerCursor 或其他全局指针工具，请先从菜单栏正常退出。
-2. 下载 [TigerCursor-0.2.4-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.4/TigerCursor-0.2.4-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.4/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
+2. 下载 [TigerCursor-0.2.5-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.5/TigerCursor-0.2.5-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.5/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
 3. 从「应用程序」启动即可使用。
 
 > 本地构建使用临时签名，未经 Apple 公证，首次打开如遇系统拦截，请核实来源后在「系统设置 → 隐私与安全性」中允许打开（参考 [Apple 安全说明](https://support.apple.com/zh-cn/102445)）。全局鼠标指针替换依赖 macOS 私有接口，系统更新可能影响兼容性；如遇强制退出导致指针残留，注销并重新登录 macOS 即可恢复。
@@ -91,7 +92,7 @@ bin/TigerCursor.app/Contents/MacOS/TigerCursor --self-test
 制作 DMG 需安装 `dmgbuild`：
 
 ```bash
-dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.4-arm64.dmg
+dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.5-arm64.dmg
 ```
 
 </details>
@@ -100,4 +101,4 @@ dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.4-arm64.dmg
 
 本项目为独立维护的免费开源软件，自早期原型分离重写菜单栏宿主、控制台界面、多角色引擎与构建流程，最初灵感与部分代码源自 [miniongk/PawCursor 2.4.1](https://github.com/miniongk/PawCursor/tree/0236e48e322750044bd30c6d6495fae18587d5a6)。
 
-程序代码遵守 [MITNC-1.0](LICENSE)（含第 2 条排除条款），完整声明见 [NOTICE.txt](NOTICE.txt)。部分内置同人角色（如《绝区零》橘福福）为非官方、非商业同人创作，相关角色权利归各自权利人所有，代码许可不授予第三方角色使用权。
+程序代码遵守 [MITNC-1.0](LICENSE)（含第 2 条排除条款），完整声明见 [NOTICE.txt](NOTICE.txt)。部分内置同人角色（如《绝区零》橘福福、千夏）为非官方、非商业同人创作，相关角色权利归各自权利人所有，代码许可不授予第三方角色使用权。

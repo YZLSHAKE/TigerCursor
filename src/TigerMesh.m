@@ -717,23 +717,342 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
         {P(-.23,h+1.42,-.04),.05,.055,light},{P(-.34,h+1.28,-.04),.002,.002,gold}};
     sweep(s,curl,6,P(0,0,1),10);
 }
+static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,const TigerTail *motion) {
+    // Zenless Zone Zero — Chinatsu (千夏 / 妄想天使):
+    // Pastel mint-green hair + physics high side-ponytail + large teal bow + X-hairclip + pastel pins +
+    // mint-gold gradient eyes + white puffy-sleeve idol blouse + choker + teal tie + dark pleated skirt +
+    // mini angel wings + asymmetrical white garter sock w/ leg ring + platform shoes.
+    enum {
+        cMint      = 0x9CE6C4,
+        cMintHi    = 0xCCF7E2,
+        cMintShade = 0x67BE9A,
+        cTealBow   = 0x2FB5A8,
+        cTealDark  = 0x1D7872,
+        cShirt     = 0xFFFDFB,
+        cSkirt     = 0x34384A,
+        cSkirtTrim = 0xF0F7F5,
+        cPinkAcc   = 0xFF8BB2,
+        cBlueAcc   = 0x7BC7FF,
+        cChoker    = 0x292634,
+        cWing      = 0xF6FBFF,
+        cSkin      = 0xFFE6D6
+    };
+    float swing=run*sinf(phase)*(1+.28f*run), lift=run*fabsf(cosf(phase));
+    float reach=act ? sinf(phase) : 0;
+    float shy=act==23 ? fminf(1.f,reach*1.65f) : 0;
+    float jump=act==14 ? .32f*reach : 0;
+    float sit=(act==15) ? fminf(1.f,reach*2.2f) : (act==17 ? fminf(1.f,reach*1.55f) : 0.f);
+    float patTap=(act==13) ? reach*reach : 0.f;
+    s->bob=lift*.074f+jump-0.54f*sit-0.06f*patTap;
+
+    // Torso: white idol blouse + subtle dark vest contour + black choker + teal necktie
+    ball(s,P(0,1.40,0),.47,.50,.32,cShirt);
+    ball(s,P(0,1.25,.02),.44,.22,.31,cSkirt);
+    // Cute idol collar + black choker + teal necktie with pink pin
+    ball(s,P(0,1.72,0),.28,.085,.25,cChoker);
+    ball(s,P(0,1.70,.24),.058,.058,.035,cPinkAcc);
+    linkPart(s,P(0,1.64,.31),P(0,1.26,.36),.072f,cTealBow);
+    ball(s,P(0,1.22,.37),.088,.095,.038,cTealBow);
+    ball(s,P(0,1.46,.365),.045,.045,.024,cPinkAcc);
+
+    // Flared dark pleated idol skirt/culottes + white lace hem + waist ribbon
+    Ring skirt[]={
+        {P(0,1.20,0),.44,.32,cSkirt},
+        {P(0,1.04,0),.53,.39,cSkirt},
+        {P(0,.90,0),.60,.45,cSkirt},
+        {P(0,.84,0),.62,.47,cSkirtTrim}
+    };
+    sweep(s,skirt,4,P(0,0,1),16);
+    // Tiny cute waist bow on front-left
+    ball(s,P(-.30,1.16,.32),.095,.065,.05,cPinkAcc);
+    ball(s,P(-.20,1.16,.35),.075,.055,.045,cTealBow);
+
+    // Mini Delusion Angel wings on her back — clearly visible past rear hair in 3/4 & back views!
+    float wingFlap=0.16f*sinf(phase*3.f)*(run>0.05f || act==14 || act==16 ? 1.f : 0.f)+(act==14 ? .24f*reach : 0.f);
+    for (int f=-1;f<=1;f+=2) {
+        V wRoot=P(.22f*f,1.26f,-.38f);
+        // Upper main wing plume flaring cleanly out and back below rear hair hem
+        V wUpMid=P((.74f+.10f*wingFlap)*f,1.44f+.12f*wingFlap,-.80f);
+        V wUpTip=P((1.12f+.16f*wingFlap)*f,1.58f+.20f*wingFlap,-1.04f);
+        Ring wUpper[]={{wRoot,.09,.075,cWing},{wUpMid,.17,.08,cWing},{wUpTip,.038,.025,cMintHi}};
+        sweep(s,wUpper,3,P(0,1,0),10);
+        // Middle scalloped feather
+        V wMid2=P((.66f+.08f*wingFlap)*f,1.24f+.07f*wingFlap,-.78f);
+        V wMidTip=P((.98f+.12f*wingFlap)*f,1.30f+.12f*wingFlap,-.98f);
+        Ring wMidWing[]={{wRoot+P(0,-.05,0),.08,.065,cWing},{wMid2,.14,.065,cWing},{wMidTip,.03,.022,cWing}};
+        sweep(s,wMidWing,3,P(0,1,0),9);
+        // Lower petite feather with pastel tip accent
+        V wLow=P((.54f+.06f*wingFlap)*f,1.08f+.04f*wingFlap,-.72f);
+        V wLowTip=P((.78f+.08f*wingFlap)*f,1.06f+.06f*wingFlap,-.88f);
+        Ring wLower[]={{wRoot+P(0,-.10,0),.07,.055,cWing},{wLow,.11,.052,cWing},{wLowTip,.026,.018,cBlueAcc}};
+        sweep(s,wLower,3,P(0,1,0),8);
+    }
+
+    // Legs (asymmetrical white garter stocking w/ visible black leg ring on left, fluffy slouchy leg warmer on right) & jointless chibi arms
+    for (int sign=-1;sign<=1;sign+=2) {
+        float f=sign, step=f*swing, rise=run*MAX(0,f*cosf(phase));
+        V hip=P(f*.225,.90,0);
+        V standKnee=P(f*.23,.60+.17*rise,.32*step+.09*rise);
+        V standFoot=P(f*.23,.245+.26*rise-lift*.074f,.56*step);
+        V sitKnee=P(f*.38,.86,.44);
+        V sitFoot=P(f*.46,.78,.86);
+        V knee=standKnee+(sitKnee-standKnee)*sit;
+        V foot=standFoot+(sitFoot-standFoot)*sit;
+
+        if (sign==-1) {
+            // Left leg: bare skin upper knee + crisp black garter leg ring clearly below skirt + tall white stocking
+            linkPart(s,hip,knee,.158,cSkin);
+            V ringA=.18f*hip+.82f*knee, ringB=.02f*hip+.98f*knee;
+            linkPart(s,ringA,ringB,.176,cChoker);
+            ball(s,.10f*hip+.90f*knee+P(-.06,0,.15),.052,.048,.032,cPinkAcc);
+            ball(s,knee+P(0,-.04,0),.152,.145,.150,cShirt);
+            linkPart(s,knee+P(0,-.03,0),foot,.138,cShirt);
+        } else {
+            // Right leg: clearly visible bare skin down to mid-shin + wide fluffy slouchy white leg warmer!
+            linkPart(s,hip,knee,.158,cSkin);
+            ball(s,knee,.148,.145,.148,cSkin);
+            V warmTop=.42f*knee+.58f*foot;
+            linkPart(s,knee,warmTop,.130,cSkin);
+            Ring warmer[]={
+                {warmTop+P(0,.02,0),.162,.162,cShirt},
+                {.22f*knee+.78f*foot,.196,.196,cShirt},
+                {foot+P(0,.05,0),.212,.212,cSkirtTrim}
+            };
+            sweep(s,warmer,3,P(0,0,1),12);
+        }
+        // Platform idol shoes (dark upper + chunky white sole + mint strap)
+        ball(s,foot+P(0,0,.066),.198,.192,.272,cChoker);
+        ball(s,foot+P(0,-.118,.07),.202,.092,.276,cShirt);
+        linkPart(s,foot+P(-.12,.06,.16),foot+P(.12,.06,.16),.026,cTealBow);
+
+        // Jointless cute chibi puffy-sleeve arms
+        V shoulder=P(.42*f,1.59,0);
+        V paw=P(.64*f,1.06+.25*fabsf(step),.15-.52*step);
+        if(act==12) paw=P(.45*f,1.40+.10*f*reach,.86+.12*reach);
+        if(act==13) {
+            if (sign==-1) {
+                // Expressive, anatomically proportional downward-forward pat toward cursor
+                V tapPaw=P(-.40f,.84f,.58f);
+                paw=paw+(tapPaw-paw)*patTap;
+            } else {
+                // Subtle balancing lift on opposite hand so click reaction reads crisply
+                paw+=P(.06f,.14f,.12f)*patTap;
+            }
+        }
+        if(act==16 && sign==1) paw+=wave(phase);
+        if(act==18) paw+=P(.54*f,1.22,.24)*reach;
+        if(act==19 || act==20) {
+            float a=(act==19 ? 1 : -1)*phase*2;
+            paw+=P(.24*f,.48+.34*f*sinf(a),.42+.30*f*cosf(a))*reach;
+        }
+        if(act==14) paw+=P(.42*f,.94,.46)*reach;
+        if(act==23 && sign==-1) paw+=P(.46,.56,.82)*shy;
+        if(sit>0.01f) {
+            V lapPaw=P(.30*f,1.08,.58);
+            paw=paw+(lapPaw-paw)*sit;
+        }
+        // Puffy white blouse sleeve at shoulder + smooth tapered arm directly to cute hand
+        ball(s,shoulder+P(.06*f,-.04,.02),.225,.205,.205,cShirt);
+        V cuff=shoulder*0.44f+paw*0.56f;
+        linkPart(s,shoulder,cuff,.165f,cShirt);
+        linkPart(s,cuff,paw,.112f,cSkin);
+        ball(s,cuff,.145,.135,.135,cTealBow); // cute mint/teal sleeve cuff ribbon
+        ball(s,paw,.185,.180,.170,cSkin);
+    }
+
+    // Switch to head transform so bangs, hairpins, and high side-ponytail turn naturally with headYaw!
+    s->cs=cosf(headYaw); s->sn=sinf(headYaw);
+    if(act==22) {
+        float angle=.31f*reach*(.8f+.2f*sinf(3*phase));
+        s->tiltSin=sinf(angle); s->tiltCos=cosf(angle);
+    }
+    float h=2.54-.09f*shy+.035f*lift-.14f*sit+(act==18?.10f:0.f)*reach-0.11f*patTap;
+
+    // Head base & porcelain face
+    ball(s,P(0,h,-.10),1.07,1.03,.94,cMint);
+    ball(s,P(0,h-.165,.28),.915,.798,.730,cSkin);
+
+    // Layered mint rear hair + asymmetrical face-framing side locks (smooth uniform pastel mint)
+    for(int f=-1;f<=1;f+=2) {
+        for(int j=0;j<4;j++) {
+            float a=j*.46f, xx=f*cosf(a), zz=-sinf(a);
+            V p=P(xx,h,zz);
+            float drop=(f<0) ? 0.14f : 0.0f; // slightly asymmetrical longer left framing silhouette
+            Ring lock[]={
+                {P(xx*.65,h+.64,zz*.68),.02,.02,cMint},
+                {p+P(-xx*.09,.16,.03),.31,.31,cMint},
+                {p+P(-xx*.08,-.14,0),.33,.34,cMint},
+                {p+P(-xx*.09,-.46,-.04),.29,.31,cMint},
+                {p+P(-xx*.06,-.74-drop,-.08),.22,.23,cMint},
+                {p+P(xx*.16,-.92-drop-.12*swing*f,-.16-.10*lift),.003,.003,cMintHi}
+            };
+            sweep(s,lock,6,P(0,0,1),10);
+        }
+        // Soft curved cheek locks framing her face
+        float sideExtra=(f<0) ? .16f : 0.f;
+        Ring cheek[]={
+            {P(.56*f,h+.72,.30),.02,.02,cMint},
+            {P(.77*f,h+.34,.50),.23,.25,cMint},
+            {P(.84*f,h+.04,.54),.22,.24,cMint},
+            {P(.82*f,h-.30,.54),.19,.22,cMint},
+            {P(.76*f,h-.58-sideExtra,.58),.13,.15,cMint},
+            {P(.60*f,h-.82-sideExtra,.68),.002,.002,cMintHi}
+        };
+        sweep(s,cheek,6,P(0,0,1),12);
+
+        // Mint-green & gold gradient idol eyes
+        float ex=.348f*f;
+        if((act==15 && sit>.35f) || act==14 || (act==17 && sit>.35f) || shy>.65f || (act==18 && reach>.45f)) {
+            for(int j=0;j<6;j++) {
+                float a=j/6.f, b=(j+1)/6.f;
+                linkPart(s,cheekPoint(ex-.145+.29*a,-.19+.055*sin(a*M_PI),h,.018),
+                         cheekPoint(ex-.145+.29*b,-.19+.055*sin(b*M_PI),h,.018),.027,cChoker);
+            }
+        } else {
+            oval(s,h,ex,-.19,.196,.256,.019,0x21483C);     // dark pine lash/outline
+            oval(s,h,ex,-.220,.172,.222,.028,0x55C79B);    // bright mint iris
+            oval(s,h,ex,-.156,.106,.152,.036,0x193830);    // deep pupil
+            oval(s,h,ex,-.346,.116,.076,.040,0xDAF274);    // bright gold-lime lower crescent
+            oval(s,h,ex-.060,-.098,.056,.064,.044,0xFFFFFF); // sparkle highlight
+            oval(s,h,ex+.072,-.266,.028,.028,.044,cPinkAcc); // signature tiny pink eye detail
+            linkPart(s,cheekPoint(ex+.122*f,-.049,h,.02),cheekPoint(ex+.232*f,.022,h,.015),.025,0x21483C);
+        }
+        // Soft rosy blush + gentle idol smile
+        oval(s,h,.50*f,-.465,.112,.054,.016,cPinkAcc);
+        for(int j=0;j<5;j++) {
+            float a=j*M_PI/5, b=(j+1)*M_PI/5;
+            linkPart(s,P(f*(.055-.055*cos(a)),h-.425-.032*sin(a),.956),
+                     P(f*(.055-.055*cos(b)),h-.425-.032*sin(b),.956),.014,0x5E3038);
+        }
+    }
+
+    // Full straight-cut pastel mint bangs (cohesive soft mint + delicate curved anime gloss arc)
+    for(int i=-2;i<=2;i++) {
+        float x=i*.255f, z=.955f-.50f*x*x;
+        int strand=(i%2) ? 0xA6ECCB : cMint;
+        Ring bang[]={
+            {P(.16*x,h+1.04,-.02),.04,.05,cMint},
+            {P(.58*x,h+.90,.44),.185,.20,cMint},
+            {P(.88*x,h+.62,z-.21),.205,.195,cMint},
+            {P(x,h+.44,z-.07),.188,.148,strand},
+            {P(x,h+.28,z-.015),.168,.110,strand},
+            {P(x+.028,h+.10+.02*(i%2),z+.032),.142,.075,strand},
+            {P(x+.052,h+.01+.03*(i%2),z+.034),.001,.001,cMint}
+        };
+        sweep(s,bang,7,P(0,0,1),12);
+    }
+    // Delicate thin curved anime hair sheen floating cleanly across her forehead bangs
+    for(int j=-3;j<3;j++) {
+        float x0=j*.17f, x1=(j+1)*.17f;
+        float z0=1.048f-.50f*x0*x0, z1=1.048f-.50f*x1*x1;
+        float y0=h+.36f-.06f*x0*x0, y1=h+.36f-.06f*x1*x1;
+        linkPart(s,P(x0,y0,z0),P(x1,y1,z1),.028f,cMintHi);
+    }
+
+    // Signature Hairpins cleanly seated ON the front surface of her bangs!
+    float clipJitter=(act==24 || act==25) ? .06f*reach*sinf(phase*5.f) : 0.f;
+    // Left Black X-shaped hairclip (proud of bangs surface z ~ 0.96)
+    V xc=P(-.50f,h+.29f+clipJitter,.98f);
+    linkPart(s,xc+P(-.125f,-.095f,.015f),xc+P(.125f,.095f,.055f),.036f,cChoker);
+    linkPart(s,xc+P(-.125f,.095f,.015f),xc+P(.125f,-.095f,.055f),.036f,cChoker);
+    // Right Pastel pink & sky-blue parallel barrettes cleanly on front-right bangs
+    linkPart(s,P(.36f,h+.37f+clipJitter,1.03f),P(.66f,h+.30f+clipJitter,.89f),.038f,cPinkAcc);
+    linkPart(s,P(.39f,h+.23f+clipJitter,1.02f),P(.69f,h+.17f+clipJitter,.87f),.036f,cBlueAcc);
+
+    // ICONIC HIGH SIDE-PONYTAIL + BIG TEAL BOW (Physics-driven spring swing, tucked neatly inside canvas!)
+    float wag=(act==21) ? sinf(phase) : 0.f;
+    float bowBounce=(act==25) ? .22f*reach*sinf(phase*5.f) : 0.f;
+    V tieRoot=P(.68f,h+.60f,-.24f);
+
+    // Prominent sculpted teal ribbon bow at the high side-ponytail root
+    for (int f=-1;f<=1;f+=2) {
+        V loopDir=P(.26f*f+.14f,.38f+bowBounce+.10f*f,-.14f);
+        Ring bowLoop[]={
+            {tieRoot,.06,.055,cTealDark},
+            {tieRoot+loopDir*.48f,.22,.13,cTealBow},
+            {tieRoot+loopDir*.86f,.25,.13,cTealBow},
+            {tieRoot+loopDir*1.04f,.03,.03,0x55D4C8}
+        };
+        sweep(s,bowLoop,4,P(0,0,1),12);
+        // Cute flowing ribbon tails hanging cleanly behind/below the bow
+        V rMid=tieRoot+P(.10f+.11f*f,-.32f,-.16f);
+        V rEnd=tieRoot+P(.16f+.20f*f+0.09f*wag*sinf(4*phase),-.66f,-.26f);
+        Ring rib[]={
+            {tieRoot,.05,.035,cTealDark},
+            {rMid,.095,.036,cTealBow},
+            {rEnd,.11,.028,cTealBow},
+            {rEnd+P(.04f*f,-.11f,-.02f),.003,.003,0x55D4C8}
+        };
+        sweep(s,rib,4,P(0,0,1),8);
+    }
+    ball(s,tieRoot+P(.04f,.02f,.06f),.14,.13,.11,0x55D4C8);
+
+    // Lush uniform pastel-mint high side-ponytail cascading softly downward beside her shoulder!
+    static const float ponyR[]={.15,.23,.29,.31,.31,.30,.28,.26,.24,.22,.20,.18,.15,.12,.08,.004};
+    Ring pony[16], ponySub[12];
+    V pp=tieRoot+P(.08f,.05f,-.06f);
+    for (int i=0;i<=15;i++) {
+        float t=i/15.f;
+        if (i) {
+            int joint=MIN(2,(i-1)/5);
+            simd_float2 bend={0,0};
+            if (motion) {
+                simd_float2 prev=joint ? motion->angle[joint-1] : bend;
+                bend=prev+(motion->angle[joint]-prev)*((i-5*joint)/5.f);
+            }
+            float idle=motion ? motion->sway.x*cosf(1.4f*t)-motion->sway.y*sinf(1.4f*t) : 0.f;
+            float waveSw=wag*sinf(4.f*phase-1.8f*t)+.35f*run*sinf(phase-2.0f*t);
+            float swayX=fminf(1.0f,fmaxf(-1.0f,0.38f*idle+0.65f*waveSw+0.48f*bend.x));
+            // Compact graceful outward arch near root, then smooth wavy downward drape (never clips canvas!)
+            float archOut=(t<0.28f) ? (0.115f*(1.f-t/0.28f)) : 0.008f;
+            float dx=archOut+0.045f*sinf(t*6.0f)+0.055f*swayX;
+            float dy=(t<0.16f ? (0.05f-0.36f*t) : -0.155f)+0.035f*fabsf(bend.y)+(act==14 ? .045f*reach : 0.f);
+            float dz=(-0.052f-0.032f*cosf(t*5.5f)+0.04f*bend.y);
+            pp+=P(dx,dy,dz);
+        }
+        // Soft uniform pastel mint throughout (gentle highlight on top crest & pale tip — NO dark stripes!)
+        int col=(i>=2 && i<=4) ? 0xB3F0D4 : (i>=13 ? cMintHi : cMint);
+        pony[i]=(Ring){pp,ponyR[i],ponyR[i]*.92f,col};
+        if (i<12) {
+            float st=i/11.f;
+            V sp=pp+P(-.12f+.05f*sinf(st*5.f),-.05f,-.12f-.05f*st);
+            float sr=ponyR[i+2]*0.68f*(1.f-0.25f*st);
+            if (i==11) sr=0.004f;
+            ponySub[i]=(Ring){sp,sr,sr*.90f,(i>=9 ? cMintHi : cMint)};
+        }
+    }
+    sweep(s,pony,16,P(0,0,1),14);
+    sweep(s,ponySub,12,P(0,0,1),10);
+
+    // Cute tiny ahoge curl on top of her head
+    Ring ahoge[]={
+        {P(-.05,h+.95,-.02),.032,.036,cMintShade},
+        {P(-.18,h+1.16,-.02),.062,.060,cMint},
+        {P(-.08,h+1.32,-.02),.068,.066,cMintHi},
+        {P(.10,h+1.30,-.02),.035,.038,cMintHi},
+        {P(.18,h+1.20,-.02),.002,.002,cMint}
+    };
+    sweep(s,ahoge,5,P(0,0,1),9);
+}
+
 static void drawGroundShadow(uint32_t *pixel, int n, int kind, float bob, float cs, float sn) {
     if (gShadowStrength <= 0.005) return;
     // Adjustable soft ground-plane contact shadow scaling from subtle (1%) to bold wide drop shadow (100%).
+    BOOL animalKind=(kind!=0 && kind!=9);
     float sh=(float)gShadowStrength;
     float sc=0.214f*(1.f-0.095f*(float)gOutlineWidth-0.03f*sh);
-    float gx=kind ? -0.10f*sn : 0.f;
-    float gz=kind ? -0.10f*cs : 0.f;
-    float gy=(kind ? 0.10f : 0.04f)-1.88f+0.14f*sh;
+    float gx=animalKind ? -0.10f*sn : 0.f;
+    float gz=animalKind ? -0.10f*cs : 0.f;
+    float gy=(animalKind ? 0.10f : 0.04f)-1.88f+0.14f*sh;
     float cx=n*(.5f+gx*sc);
     float olPad=(gOutlineWidth>0.005) ? (float)n*(0.003f+0.020f*(float)gOutlineWidth) : 0.f;
     float cy=n*(.5f-(.891f*gy-.454f*gz)*sc)+olPad;
-    float lift=fmaxf(0.f,bob-(kind?.05f:.02f));
+    float lift=fmaxf(0.f,bob-(animalKind?.05f:.02f));
     float sitBoost=fmaxf(0.f,-bob)*0.24f;
     float scale=1.f/(1.f+lift*.75f);
     // Dramatic size & opacity range so 100% max shadow is big, rich, and unmistakable!
-    float rx=n*(kind?.23f:.21f)*(0.65f+1.25f*sh)*(scale+sitBoost)+olPad*.45f;
-    float ry=n*(kind?.092f:.085f)*(0.65f+1.45f*sh)*(scale+sitBoost*0.6f)+olPad*.30f;
+    float rx=n*(animalKind?.23f:.21f)*(0.65f+1.25f*sh)*(scale+sitBoost)+olPad*.45f;
+    float ry=n*(animalKind?.092f:.085f)*(0.65f+1.45f*sh)*(scale+sitBoost*0.6f)+olPad*.30f;
     // Clamp softly inside canvas boundaries so even huge 100% shadows fade smoothly to 0 before any border!
     float maxRx=fminf(cx, (float)(n-1)-cx)/1.38f;
     float maxRy=fminf(cy, (float)(n-1)-cy)/1.38f;
@@ -905,7 +1224,8 @@ NSImage *TigerRenderLook(int kind, double yaw,double headYaw,const TigerTail *mo
         depth=malloc(bytes);
         if (!depth) return nil;
     }
-    Scene s={depth,(uint32_t *)rep.bitmapData,n,n,-1,n,-1,cos(yaw),sin(yaw),0,0,0,0,0,P(0,0,0),kind!=0};
+    BOOL isAnimal=(kind!=0 && kind!=9);
+    Scene s={depth,(uint32_t *)rep.bitmapData,n,n,-1,n,-1,cos(yaw),sin(yaw),0,0,0,0,0,P(0,0,0),isAnimal};
     // A single unoutlined pose and its Z buffer suffice for all tail-only
     // frames (both idle sway and spring settle) at any desktop or stage size.
     static NSMutableData *base;
@@ -926,7 +1246,8 @@ NSImage *TigerRenderLook(int kind, double yaw,double headYaw,const TigerTail *mo
         for(size_t i=vec;i<count;i++) s.depth[i]=-100.f;
         memset(s.pixel,0,bytes);
         Scene body=s;
-        if(kind) animal(&body,phase,run,act,headYaw,motion,kind);
+        if(kind==9) chinatsuModel(&body,phase,run,act,headYaw,motion);
+        else if(kind) animal(&body,phase,run,act,headYaw,motion,kind);
         else model(&body,phase,run,act,headYaw,motion,reuse);
         bob=body.bob;
         s.minX=body.minX; s.maxX=body.maxX;

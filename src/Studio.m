@@ -119,8 +119,8 @@ static void scene(NSRect r) {
     NSMutableArray *groups=[PCTiger.companions mutableCopy];
     [groups removeObjectsInArray:PCTiger.catCoats];
     [groups removeObjectsInArray:PCTiger.bunnyCoats];
-    [groups insertObject:PCTiger.catCoats.firstObject atIndex:1];
-    [groups insertObject:PCTiger.bunnyCoats.firstObject atIndex:MIN((NSUInteger)4,groups.count)];
+    [groups insertObject:PCTiger.catCoats.firstObject atIndex:2];
+    [groups insertObject:PCTiger.bunnyCoats.firstObject atIndex:MIN((NSUInteger)5,groups.count)];
     roster=groups;
     NSString *savedCat=[NSUserDefaults.standardUserDefaults stringForKey:@"CatCoat"];
     catCoat=PCTiger.catCoats.firstObject;
@@ -729,7 +729,7 @@ static void scene(NSRect r) {
         }
         for (int i=12;i<=25;i++) ok=ok && [c pose:i phase:M_PI_2 pixels:144].valid;
     }
-    ok=ok && roster.count==6 && activePet.class==PCTiger.bunnyCoats.lastObject;
+    ok=ok && roster.count==7 && activePet.class==PCTiger.bunnyCoats.lastObject;
     [host selectCompanionID:NSStringFromClass(PCTiger.catCoats.lastObject)];
     for (NSView *v in page.subviews) {
         if (![v isKindOfClass:NSSegmentedControl.class] || [(NSControl *)v action]!=@selector(changeCoat:)) continue;

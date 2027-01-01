@@ -664,7 +664,7 @@ static BOOL checkFollow(Class cls) {
         self.launchAtLogin=NO;
         ok=ok && !self.launchAtLogin && ![NSFileManager.defaultManager fileExistsAtPath:[self launchAgentPath]];
         [PCTiger cleanupTemporaryStorage];
-        printf("6 groups, 9 built-in pets, 6 built-in pointers, custom pet+pointer import, launch-at-login, 14 gestures, 420 frames: %s\n",ok ? "OK" : "FAIL");
+        printf("7 groups, 10 built-in pets, 6 built-in pointers, custom pet+pointer import, launch-at-login, 14 gestures, 420 frames: %s\n",ok ? "OK" : "FAIL");
         exit(ok ? 0 : 1);
     }
     // Keep LaunchAgent path updated if user already enabled Launch at Login and moved/updated the app

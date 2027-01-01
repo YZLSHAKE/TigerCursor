@@ -2,6 +2,7 @@
 #import "TigerMesh.h"
 #import <ImageIO/ImageIO.h>
 
+@interface Chinatsu : PCTiger @end
 @interface TuxedoCat : PCTiger @end
 @interface MidnightCat : TuxedoCat @end
 @interface GingerCat : TuxedoCat @end
@@ -128,7 +129,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
 }
 
 + (NSArray<Class> *)companions {
-    return @[PCTiger.class,TuxedoCat.class,Shiba.class,RedFox.class,Bunny.class,RedPanda.class,
+    return @[PCTiger.class,Chinatsu.class,TuxedoCat.class,Shiba.class,RedFox.class,Bunny.class,RedPanda.class,
              MidnightCat.class,GingerCat.class,CaramelBunny.class];
 }
 + (NSArray<Class> *)catCoats { return @[TuxedoCat.class, MidnightCat.class, GingerCat.class]; }
@@ -559,6 +560,21 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     _rect=NSMakeRect(NSMinX(b)+round((_center.x-half)*scale)/scale,
                      NSMaxY(b)-round((_center.y-half-lift)*scale)/scale-side,side,side);
     return !animCustom && !jumping && !animate && !_running && !turning && !_tail.active && !drag && (_idleGesture || now>=_until);
+}
+@end
+
+@implementation Chinatsu
++ (int)kind { return 0; }
++ (int)coat { return 9; }
++ (NSArray *)actionNames {
+    return @[@"双爪拖拽",@"拍手打拍",@"舞台欢呼",@"坐下打盹",@"偶像挥手",@"害羞眯眼",@"伸懒腰",@"向上划爪",@"向下划爪",@"甩高马尾",@"歪头卖萌",@"托腮害羞",@"轻抖发夹",@"晃蝴蝶结"];
+}
++ (NSArray *)favorites { return @[@16,@14,@22,@21]; }
++ (NSString *)displayName { return @"千夏"; }
++ (NSString *)tagline { return @"妄想天使的薄荷色作曲家，害羞却超卖力！"; }
++ (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    double angle=(pose==21) ? 2.15 : 0;
+    return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
 }
 @end
 
