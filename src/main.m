@@ -157,13 +157,13 @@ static BOOL checkFollow(Class cls) {
     CGFloat settled=at(4.2,760,NO);
     if (settled<660 || settled>715 || at(4.4,765,NO)!=settled) return NO;
     sample.smart=NO;
-    BOOL cat=[PCTiger.catCoats containsObject:cls];
-    if (cat && (peak<52 || NSMidY(sample.rect)>base+4)) return NO;
-    if (!cat && peak>12) return NO;
+    BOOL leaper=[cls canLeap];
+    if (leaper && (peak<52 || NSMidY(sample.rect)>base+4)) return NO;
+    if (!leaper && peak>12) return NO;
     CGFloat instant=at(4.5,settled-150,NO);
     printf("%s delay %.2fs, stopped at %.0f, close follow %.0f\n",NSStringFromClass(cls).UTF8String,first,settled,instant);
-    if (!(first>=.34 && first<=(cat?.91:.82) && instant<settled)) return NO;
-    if (cat) {
+    if (!(first>=.34 && first<=(leaper?.98:.82) && instant<settled)) return NO;
+    if (leaper) {
         for(int i=0;i<60;i++) {
             [sample step:105+i/60. point:NSMakePoint(i?870:180,300) bounds:NSMakeRect(0,0,980,660)
                 reset:!i buttons:0 scroll:0 drag:NO size:1 reduced:YES];

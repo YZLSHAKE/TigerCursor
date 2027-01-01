@@ -6,9 +6,9 @@
 
 **免费、轻量、可扩展的 macOS 桌面伙伴与自定义鼠标指针工具。**
 
-**v0.2.5 · macOS 14+ · Apple Silicon · 独立应用**
+**v0.2.6 · macOS 14+ · Apple Silicon · 独立应用**
 
-[下载正式版 DMG (v0.2.5)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.5/TigerCursor-0.2.5-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
+[下载正式版 DMG (v0.2.6)](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.6/TigerCursor-0.2.6-arm64.dmg)　·　[安装说明](#安装)　·　[自定义导入](#自定义导入)　·　[反馈问题](https://github.com/YZLSHAKE/TigerCursor/issues)
 
 </div>
 
@@ -26,13 +26,13 @@ TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，�
 
 | 角色分组 | 款式 / 毛色 | 支持动作与特性 |
 | --- | --- | --- |
-| **橘福福** | 3D 俯视角角色（360° 转向） | 独立双耳轻抖、物理弹簧摆尾、挥手/歪头/拍爪等 14 种动作 |
-| **千夏** | 3D 俯视角角色（《绝区零》妄想天使） | 浅奶绿渐变薄荷青蓬松微卷发与高侧马尾、尖角水绿蝴蝶结、红领带/粉白条纹袖套与堆堆袜、腰间薄荷波点蝴蝶结与黄色电子宠物、粉书包白色羽翼、黑色羽毛蓬蓬裙，14 种专属偶像动作 |
-| **猫咪** | 3 款花色：**黑白「芝麻」** / **纯黑「墨团」** / **橘猫「橘宝」** | 踩奶、洗脸、弓背伸腰、揣手打盹，远距离自动蓄力扑跳 |
-| **柴犬** | **「年糕」** | 低头嗅闻、邀玩鞠躬、握手、摇卷尾、吐舌喘气等 14 种动作 |
-| **赤狐** | **「小赤」** | 黑尖大耳、黑袜四爪、雪白尖蓬松大尾巴，14 种专属互动动作 |
-| **垂耳兔** | 2 款毛色：**雪白「团子」** / **焦糖「奶糖」** | 会随蹦跳摆动的长垂耳、毛球小尾与弹跳步态，14 种专属动作 |
-| **小熊猫** | **「栗子」** | 白色眉斑与白边圆耳、深棕环纹长尾，支持经典立正举爪卖萌 |
+| **橘福福** | 3D 俯视角角色（360° 转向） | 功夫连环虎爪、虎跃欢呼、舔爪子、独立双耳轻抖与物理弹簧摆尾等 14 种专属动作 |
+| **千夏** | 3D 俯视角角色（《绝区零》妄想天使） | 浅奶绿渐变薄荷青蓬松微卷发与高侧马尾、红领带/粉白条纹袖套与堆堆袜、粉书包白羽翼；专属**弹空气键盘、社恐捂脸发抖、双荧光棒打 Call、舞台比心跳、抱膝缩一团、扑扇羽翼**等 14 种性格动作 |
+| **猫咪** | 3 款花色：**黑白「芝麻」** / **纯黑「墨团」** / **橘猫「橘宝」** | 踩奶、洗脸、弓背伸腰、揣手打盹，远距自动蓄力飞扑；三只花色响应速度与待机性格各异（墨团敏捷、橘宝最懒洋洋） |
+| **柴犬** | **「年糕」** | 最热情粘人（响应最快），低头嗅闻、邀玩鞠躬、握手、高频摇卷尾、吐舌喘气等 14 种动作 |
+| **赤狐** | **「小赤」** | 机警敏捷支持林间灵巧飞扑，专属**雪地垂直跳扑**、45° 机警大歪头听声、蓬松白尖大尾 S 浪甩尾 |
+| **垂耳兔** | 2 款毛色：**雪白「团子」** / **焦糖「奶糖」** | 一蹦一跳步态，专属**直立张望**、**空中扭身甩耳 Binky 跳**与**双爪拉长垂耳洗耳朵** |
+| **小熊猫** | **「栗子」** | 专属**立正高举双爪威吓卖萌**、**双爪胸前求抱抱**与**抱蓬松环纹大尾贴脸** |
 | **自定义角色** | 用户自由导入本地图片 / 动图 | 支持 PNG / GIF / WebP / JPG，自动附带跟随弹跳、转向与互动反应 |
 
 所有伙伴均支持：
@@ -72,7 +72,7 @@ TigerCursor 是一款原生独立的 macOS 桌面陪伴与鼠标美化应用，�
 ## 安装
 
 1. 如正在运行旧版 TigerCursor 或其他全局指针工具，请先从菜单栏正常退出。
-2. 下载 [TigerCursor-0.2.5-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.5/TigerCursor-0.2.5-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.5/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
+2. 下载 [TigerCursor-0.2.6-arm64.dmg](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.6/TigerCursor-0.2.6-arm64.dmg)（校验见 [SHA256SUMS.txt](https://github.com/YZLSHAKE/TigerCursor/releases/download/v0.2.6/SHA256SUMS.txt)），打开后将 `TigerCursor.app` 拖入「应用程序」。
 3. 从「应用程序」启动即可使用。
 
 > 本地构建使用临时签名，未经 Apple 公证，首次打开如遇系统拦截，请核实来源后在「系统设置 → 隐私与安全性」中允许打开（参考 [Apple 安全说明](https://support.apple.com/zh-cn/102445)）。全局鼠标指针替换依赖 macOS 私有接口，系统更新可能影响兼容性；如遇强制退出导致指针残留，注销并重新登录 macOS 即可恢复。
@@ -92,7 +92,7 @@ bin/TigerCursor.app/Contents/MacOS/TigerCursor --self-test
 制作 DMG 需安装 `dmgbuild`：
 
 ```bash
-dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.5-arm64.dmg
+dmgbuild -s dmg.py TigerCursor TigerCursor-0.2.6-arm64.dmg
 ```
 
 </details>

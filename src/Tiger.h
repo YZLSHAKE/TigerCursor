@@ -13,6 +13,7 @@
 + (NSString *)profile;
 + (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels;
 + (double)duration:(NSInteger)gesture;
++ (BOOL)canLeap;
 + (NSArray<NSDictionary *> *)customCompanions;
 + (NSDictionary *)importCustomCompanionFromURL:(NSURL *)url;
 + (BOOL)removeCustomCompanion:(NSString *)customID;

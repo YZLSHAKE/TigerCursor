@@ -137,12 +137,18 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
 + (int)kind { return 0; }
 + (int)coat { return self.kind; }
 + (NSArray *)actionNames {
-    return @[@"双爪拖拽",@"拍爪",@"欢呼跳跃",@"打盹",@"挥手",@"眯眼",@"伸懒腰",@"向上划爪",@"向下划爪",@"摇尾巴",@"歪头",@"舔爪子",@"左耳轻抖",@"右耳轻抖"];
+    return @[@"双爪拖拽",@"拍爪",@"虎跃欢呼",@"打盹",@"挥手",@"眯眼",@"练功伸腰",@"连环虎爪",@"虎拳下劈",@"摇尾巴",@"歪头",@"舔爪子",@"左耳轻抖",@"右耳轻抖"];
 }
 + (NSArray *)favorites { return @[@16,@22,@23,@21]; }
 + (NSString *)displayName { return @"橘福福"; }
-+ (NSString *)tagline { return @"轻轻移动鼠标，看看她会怎么转头。"; }
++ (NSString *)tagline { return @"云岿山元气小师姐，练功摇尾两不误。"; }
 + (NSString *)profile { return @"爱摇尾巴，也爱趁你忙时打个盹。"; }
++ (double)followDelay { return .55; }
++ (double)leaveScale { return 1.50; }
++ (double)chaseSpeed { return 285; }
++ (double)swayPeriod { return 2.40; }
++ (BOOL)canLeap { return NO; }
++ (NSArray<NSNumber *> *)idlePool { return @[@21,@22,@23,@24,@25,@17,@18]; }
 + (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
     double angle=pose==21 ? 2.55 : self.kind && (pose==18 || pose==23 || pose==14) ? -.6 : 0;
     return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
@@ -156,6 +162,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
         return times[self.kind==2 ? 1 : 0][gesture-12];
     }
     if (gesture==16) return 1.18;
+    if (gesture==19 || gesture==20) return 1.10;
     if (gesture==24 || gesture==25) return .55;
     if (gesture>=21) return gesture==23 ? 1.85 : 1.45;
     return gesture==13 ? .48 : gesture==17 ? .95 : gesture==18 || gesture==15 ? 1.2 : .6;
@@ -359,11 +366,11 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     // excursion that returns before the deadline never starts a chase.
     if (relaxed && !reset && _last) {
         double range=hypot(p.x-_center.x,p.y-_center.y);
-        double leave=gap+side*(kind==1 ? 1.95 : kind==2 ? 1.16 : 1.5);
+        double leave=gap+side*[self.class leaveScale];
         if (drag || range<=gap+9 || (!_following && range<leave)) {
             _followAfter=0; _following=NO;
         } else if (!_following) {
-            if (!_followAfter) _followAfter=now+(kind==1 ? .78 : kind==2 ? .36 : .55);
+            if (!_followAfter) _followAfter=now+[self.class followDelay];
             _following=now>=_followAfter;
         }
         if (!_following) target=_center;
@@ -380,11 +387,11 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     // Resolve the jump on the ground plane, adding the vertical arc only
     // to the window. The shadow-free position remains the pursuit anchor.
     if (drag || reduced) _leapStart=0;
-    if (kind==1 && !_stage && !_leapStart && !reset && !reduced && !drag &&
+    if ([self.class canLeap] && !_stage && !_leapStart && !reset && !reduced && !drag &&
         now>=_nextLeap && distance>fmax(225,side*4.4)) {
         _leapStart=now; _launch=_center; _landing=target;
-        _flightTime=fmin(.56,.23+distance/2400.);
-        _nextLeap=now+_flightTime+.48;
+        _flightTime=fmin(.56,(kind==3 ? .20 : .23)+distance/2400.);
+        _nextLeap=now+_flightTime+(kind==3 ? .42 : .48);
         _speed=_gait=_until=0; _idleGesture=NO;
     }
     double lift=0, jumpPhase=0;
@@ -434,7 +441,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
                 double y=_previousGoal.y+(target.y-_previousGoal.y)*u-_center.y;
                 double d=hypot(x,y);
                 if (d<.001) break;
-                double cap=relaxed ? fmin(1350,(kind==2?355:275)+2.5*d) : 2800;
+                double cap=relaxed ? fmin(1350,[self.class chaseSpeed]+2.5*d) : 2800;
                 double speed=fmin(cap,14*d);
                 double gain=1-exp(-(relaxed?19:29)*h);
                 _velocity.x+=(x*speed/d-_velocity.x)*gain;
@@ -484,12 +491,11 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
         if (!_nextIdle) _nextIdle=_active+2.5+arc4random_uniform(2001)/1000.;
         // Leave the last two seconds free so an action never runs into sleep.
         if (now>=_nextIdle && now-_active<16) {
-            static const NSInteger pool[][7]={{21,22,23,24,25,17,18},
-                {19,23,17,24,25,18,21},{20,22,23,21,18,24,25}};
-            const NSInteger *choices=pool[kind==1 ? 1 : kind==2 ? 2 : 0];
-            NSInteger count=_nextIdle-_active<5 ? 5 : 7;
+            NSArray<NSNumber *> *choices=[self.class idlePool];
+            NSInteger maxCount=(NSInteger)choices.count;
+            NSInteger count=_nextIdle-_active<5 ? MIN(5,maxCount) : maxCount;
             NSInteger pick;
-            do { pick=choices[arc4random_uniform((uint32_t)count)]; } while (pick==_lastIdle);
+            do { pick=choices[arc4random_uniform((uint32_t)count)].integerValue; } while (pick==_lastIdle && count>1);
             [self performGesture:pick at:now];
             _lastIdle=pick;
             _idleGesture=YES;
@@ -502,7 +508,7 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
     _tailSway=!reduced && rest>=.8 && rest<18;
     double amp=_tailSway ? fmin(1,fmin((rest-.8)*2,18-rest)) : 0;
     if (now<_until && _gesture==21) amp*=1-sin(M_PI*(now-_gestureStart)/_duration);
-    double period=kind==1 ? 3.6 : kind==2 ? 1.12 : 2.4;
+    double period=[self.class swayPeriod];
     double beat=fmod(now,period)*(2*M_PI/period);
     simd_float2 targetSway=1.16f*amp*(simd_float2){sin(beat),cos(beat)};
     _tail.sway+=(targetSway-_tail.sway)*(float)(1-exp(-15*dt));
@@ -566,89 +572,150 @@ static NSImage *drawCustomSprite(NSImage *src, int pixels, BOOL flipX, double tx
 @implementation Chinatsu
 + (int)kind { return 0; }
 + (int)coat { return 9; }
++ (double)followDelay { return .48; }
++ (double)leaveScale { return 1.38; }
++ (double)chaseSpeed { return 305; }
++ (double)swayPeriod { return 1.95; }
++ (NSArray<NSNumber *> *)idlePool { return @[@19,@22,@23,@25,@17,@21,@18]; }
 + (NSArray *)actionNames {
-    return @[@"双爪拖拽",@"拍手打拍",@"舞台欢呼",@"坐下打盹",@"偶像挥手",@"害羞眯眼",@"伸懒腰",@"向上划爪",@"向下划爪",@"甩高马尾",@"歪头卖萌",@"托腮害羞",@"轻抖发夹",@"晃蝴蝶结"];
+    return @[@"紧抓不放",@"敲节拍",@"舞台比心跳",@"抱膝缩一团",@"偶像挥手",@"害羞躲闪",@"作曲伸懒腰",@"弹空气键盘",@"打Call应援",@"转圈甩马尾",@"歪头找灵感",@"社恐捂脸",@"拨弄发夹",@"扑扇羽翼"];
 }
-+ (NSArray *)favorites { return @[@16,@14,@22,@21]; }
++ (NSArray *)favorites { return @[@16,@14,@23,@19]; }
 + (NSString *)displayName { return @"千夏"; }
-+ (NSString *)tagline { return @"妄想天使的薄荷色作曲家，害羞却超卖力！"; }
++ (NSString *)tagline { return @"妄想天使的社恐作曲家，弹琴捂脸营业样样行！"; }
++ (double)duration:(NSInteger)gesture {
+    if (gesture==19 || gesture==20) return 1.45; // air-keyboard & glowstick cheer rhythm
+    if (gesture==23) return 1.65;                // panicked face-cover shiver
+    if (gesture==25) return .82;                 // double wing-flap showcase
+    if (gesture==14) return .78;                 // idol stage jump
+    return [super duration:gesture];
+}
 + (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
-    double angle=(pose==21) ? 2.15 : 0;
+    double angle=(pose==21) ? 2.25 : (pose==25 ? -2.35 : pose==14 ? -.18 : 0);
     return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
 }
 @end
 
 @implementation TuxedoCat
 + (int)kind { return 1; }
++ (double)followDelay { return .78; }
++ (double)leaveScale { return 1.95; }
++ (double)chaseSpeed { return 275; }
++ (double)swayPeriod { return 3.60; }
++ (BOOL)canLeap { return YES; }
++ (NSArray<NSNumber *> *)idlePool { return @[@19,@23,@17,@24,@25,@18,@21]; }
 + (NSArray *)actionNames {
     return @[@"抱住",@"轻拍",@"伏击扑跳",@"揣手打盹",@"招财爪",@"慢眨眼",@"弓背伸腰",@"踩奶",@"扑抓",@"甩尾尖",@"侧耳听",@"洗脸",@"左耳轻抖",@"右耳轻抖"];
 }
 + (NSArray *)favorites { return @[@19,@23,@14,@17]; }
 + (NSString *)displayName { return @"芝麻"; }
-+ (NSString *)tagline { return @"喜欢踩奶、洗脸，盯准了才会追上来。"; }
++ (NSString *)tagline { return @"喜欢踩奶、洗脸，盯准了才会伏击扑上来。"; }
 @end
 @implementation Shiba
 + (int)kind { return 2; }
++ (double)followDelay { return .36; }
++ (double)leaveScale { return 1.16; }
++ (double)chaseSpeed { return 355; }
++ (double)swayPeriod { return 1.10; }
++ (NSArray<NSNumber *> *)idlePool { return @[@20,@22,@23,@21,@18,@24,@25]; }
 + (NSArray *)actionNames {
     return @[@"抬前爪",@"击掌",@"跃起",@"趴下休息",@"握手",@"眨眼",@"邀玩鞠躬",@"刨地",@"吐舌喘气",@"摇卷尾",@"歪头听",@"低头嗅闻",@"左耳动动",@"右耳动动"];
 }
 + (NSArray *)favorites { return @[@18,@16,@23,@20]; }
 + (NSString *)displayName { return @"年糕"; }
-+ (NSString *)tagline { return @"先嗅一嗅，再摇着卷尾巴邀你一起玩。"; }
++ (NSString *)tagline { return @"最粘人的柴柴，先嗅一嗅再摇卷尾邀你玩。"; }
 @end
 
 @implementation MidnightCat
 + (int)coat { return 3; }
++ (double)followDelay { return .72; }
++ (double)leaveScale { return 1.85; }
++ (double)chaseSpeed { return 295; }
++ (NSArray<NSNumber *> *)idlePool { return @[@21,@22,@24,@25,@20,@17,@18]; }
 + (NSString *)displayName { return @"墨团"; }
-+ (NSString *)tagline { return @"金眼小黑猫，尾尖一动就准备扑了。"; }
++ (NSString *)tagline { return @"敏捷夜行小黑猫，尾尖一动就准备飞扑。"; }
 + (NSArray *)favorites { return @[@21,@20,@22,@18]; }
 @end
 
 @implementation GingerCat
 + (int)coat { return 4; }
++ (double)followDelay { return .86; }
++ (double)leaveScale { return 2.08; }
++ (double)chaseSpeed { return 255; }
++ (double)swayPeriod { return 4.10; }
++ (NSArray<NSNumber *> *)idlePool { return @[@18,@19,@17,@23,@15,@21,@24]; }
 + (NSString *)displayName { return @"橘宝"; }
-+ (NSString *)tagline { return @"暖洋洋的小橘猫，爱伸懒腰也爱追小鱼干。"; }
++ (NSString *)tagline { return @"最懒洋洋的大橘猫，爱伸懒腰踩奶和打盹。"; }
 + (NSArray *)favorites { return @[@18,@19,@16,@15]; }
 @end
 
 @implementation RedFox
 + (int)kind { return 3; }
 + (int)coat { return 5; }
++ (double)followDelay { return .44; }
++ (double)leaveScale { return 1.32; }
++ (double)chaseSpeed { return 365; }
++ (double)swayPeriod { return 2.15; }
++ (BOOL)canLeap { return YES; }
++ (NSArray<NSNumber *> *)idlePool { return @[@22,@21,@23,@24,@25,@14,@18]; }
 + (NSArray *)actionNames {
-    return @[@"抱爪",@"轻拍",@"林间飞扑",@"盘尾打盹",@"招手",@"慢眨眼",@"伸懒腰",@"扒拉",@"扑抓",@"甩大尾",@"歪头听",@"嗅一嗅",@"左耳轻抖",@"右耳轻抖"];
+    return @[@"抱爪",@"轻拍",@"雪地跳扑",@"盘尾打盹",@"招手",@"慢眨眼",@"伸懒腰",@"刨雪",@"扑抓",@"甩蓬松大尾",@"机警歪头",@"追踪嗅闻",@"左耳雷达",@"右耳雷达"];
 }
-+ (NSArray *)favorites { return @[@21,@16,@22,@14]; }
++ (NSArray *)favorites { return @[@14,@21,@22,@23]; }
 + (NSString *)displayName { return @"小赤"; }
-+ (NSString *)tagline { return @"蓬松白尖大尾巴，灵敏又好奇的小赤狐。"; }
++ (NSString *)tagline { return @"机警敏捷的小赤狐，会雪地垂直跳扑与大歪头听声。"; }
++ (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    double angle=pose==21 ? 2.45 : (pose==14 || pose==18 || pose==23) ? -.65 : 0;
+    return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
+}
 @end
 
 @implementation Bunny
 + (int)kind { return 4; }
 + (int)coat { return 6; }
++ (double)followDelay { return .50; }
++ (double)leaveScale { return 1.45; }
++ (double)chaseSpeed { return 295; }
++ (double)swayPeriod { return 1.65; }
++ (NSArray<NSNumber *> *)idlePool { return @[@23,@18,@24,@25,@14,@21,@22]; }
 + (NSArray *)actionNames {
-    return @[@"抱紧",@"轻拍",@"原地蹦跳",@"团成球睡",@"挥小爪",@"眨眼",@"伸懒腰",@"刨草",@"开心蹦跶",@"抖毛球尾",@"歪头",@"洗耳朵",@"左耳摆动",@"右耳摆动"];
+    return @[@"抱紧",@"轻拍",@"开心Binky跳",@"团成球睡",@"挥小爪",@"眨眼",@"直立张望",@"刨草",@"开心蹦跶",@"抖毛球尾",@"歪头",@"双爪洗耳朵",@"甩左长耳",@"甩右长耳"];
 }
-+ (NSArray *)favorites { return @[@14,@23,@24,@21]; }
++ (NSArray *)favorites { return @[@18,@14,@23,@24]; }
 + (NSString *)displayName { return @"团子"; }
-+ (NSString *)tagline { return @"软绵绵雪白垂耳兔，走路一蹦一跳。"; }
++ (NSString *)tagline { return @"软萌雪白垂耳兔，会直立张望、洗长耳和扭身蹦跳！"; }
++ (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    double angle=pose==21 ? 2.55 : pose==18 ? -.32 : pose==23 ? .28 : 0;
+    return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
+}
 @end
 
 @implementation CaramelBunny
 + (int)coat { return 7; }
++ (double)followDelay { return .56; }
 + (NSString *)displayName { return @"奶糖"; }
-+ (NSString *)tagline { return @"焦糖奶茶色垂耳兔，最喜欢晃动长耳朵。"; }
-+ (NSArray *)favorites { return @[@14,@22,@25,@16]; }
++ (NSString *)tagline { return @"焦糖奶茶垂耳兔，最爱直立张望和甩长耳朵。"; }
++ (NSArray *)favorites { return @[@18,@14,@25,@23]; }
 @end
 
 @implementation RedPanda
 + (int)kind { return 5; }
 + (int)coat { return 8; }
++ (double)followDelay { return .62; }
++ (double)leaveScale { return 1.62; }
++ (double)chaseSpeed { return 255; }
++ (double)swayPeriod { return 2.85; }
++ (NSArray<NSNumber *> *)idlePool { return @[@14,@18,@23,@21,@22,@19,@17]; }
 + (NSArray *)actionNames {
-    return @[@"抱爪",@"拍爪",@"立正威吓",@"抱尾打盹",@"招手",@"眨眼",@"举爪卖萌",@"扒拉",@"扑抓",@"甩环尾",@"歪头",@"舔爪",@"左耳轻抖",@"右耳轻抖"];
+    return @[@"抱爪",@"拍爪",@"立正威吓",@"抱尾打盹",@"招手",@"眨眼",@"举爪卖萌",@"双爪拍拍",@"扑抓",@"甩环尾",@"歪头",@"抱环尾贴脸",@"左耳轻抖",@"右耳轻抖"];
 }
-+ (NSArray *)favorites { return @[@14,@18,@21,@22]; }
++ (NSArray *)favorites { return @[@14,@18,@23,@21]; }
 + (NSString *)displayName { return @"栗子"; }
-+ (NSString *)tagline { return @"圆耳花尾小熊猫，开心时会高举双爪。"; }
++ (NSString *)tagline { return @"圆耳花尾小熊猫，受惊会高举双爪立正威吓卖萌！"; }
++ (NSImage *)pose:(NSInteger)pose phase:(double)phase pixels:(int)pixels {
+    double angle=pose==21 ? 2.45 : (pose==14 || pose==18) ? -.25 : pose==23 ? .48 : 0;
+    return TigerRenderLook(self.coat,angle,angle,NULL,phase,0,(int)pose,pixels);
+}
 @end
 
 @implementation PCCustomPet {

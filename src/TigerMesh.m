@@ -441,21 +441,28 @@ static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerT
     int legFur=(fox || panda) ? 0x2b2024 : fur;
     int pawCol=(fox || panda) ? 0x261d21 : (bunny ? (caramel?0xfff5e6:0xfff7ee) : white);
     float q=act ? fmaxf(0,sinf(phase)) : 0, walk=run*sinf(phase);
-    float hop=bunny ? run*fmaxf(0,sinf(phase)) : 0;
+    float bunnyBinky=(bunny && act==14) ? q : 0;
+    float bunnyStand=(bunny && act==18) ? q : 0;
+    float bunnyWash=(bunny && act==23) ? q : 0;
+    float foxDive=(fox && act==14) ? q : 0;
+    float pandaThreat=(panda && act==14) ? q : 0;
+    float pandaBeg=(panda && act==18) ? q : 0;
+    float pandaTailHug=(panda && act==23) ? q : 0;
+    float hop=bunny ? (run*fmaxf(0,sinf(phase)) + 1.65f*bunnyBinky) : 0;
     float leap=act==26 ? q : 0;
     float load=act==26 ? sinf(fminf(1,q*2.65f)*M_PI) : 0;
     float gallop=fminf(1,fmaxf(0,(run-.69f)*4.6f));
     float sleep=act==15?q:0, stretch=act==18?q:0;
-    float sniff=(dog||fox) && act==23?q:0, wash=(!dog&&!fox) && act==23?q:0;
+    float sniff=(dog||fox) && act==23?q:0, wash=(species==0) && act==23?q:0;
     float play=act==14?q:0, knead=(species==0) && act==19?q:0;
-    float rearUp=(panda && act==14) ? q : 0;
-    float crouch=stretch*(panda?0:1)+.67*sniff+((species==0||fox)?.56*play:0);
-    float jump=bunny?.42*play:dog?.32*play:panda?.18*play:.38*play*fmaxf(0,-cosf(phase));
-    float sit=(1-fminf(1,run*1.75f+2*leap))*(1-crouch)*(1-play)*(1-sleep);
-    float hip=1.14-.31*sit-.39*sleep+.14*stretch*(panda?0:1)-.12*rearUp;
-    float chest=1.29+.09*sit-.52*crouch-.58*sleep-.115*knead+.44*rearUp;
+    float upright=pandaThreat ? pandaThreat : (bunnyStand ? bunnyStand*.88f : pandaBeg*.66f);
+    float crouch=stretch*((panda||bunny)?0:1)+.67*sniff+((species==0)?.56*play:0);
+    float jump=bunnyBinky ? .48f*bunnyBinky : foxDive ? .34f*foxDive : dog?.32*play:panda?.16*play:.38*play*fmaxf(0,-cosf(phase));
+    float sit=(1-fminf(1,run*1.75f+2*leap))*(1-crouch)*(1-play)*(1-sleep)*(1-upright);
+    float hip=1.14-.31*sit-.39*sleep+.14*stretch*((panda||bunny)?0:1)-.16*upright-.10*pandaTailHug;
+    float chest=1.29+.09*sit-.52*crouch-.58*sleep-.115*knead+.62*pandaThreat+.54*bunnyStand+.40*pandaBeg;
     float bodyWidth=dog?.77f:panda?.76f:bunny?.75f:fox?.64f:.665f;
-    s->bob=.035+jump-.22*load+(bunny?.28*hop:run*(dog?.16:.085)*fabsf(sinf(phase)))+.09*gallop*sinf(phase);
+    s->bob=.035+jump-.22*load+(bunny?.28*fminf(1.f,hop):run*(dog?.16:.085)*fabsf(sinf(phase)))+.09*gallop*sinf(phase);
     chest+=.11*leap+.07*gallop*cosf(phase);
     hip+=.045*leap-.07*gallop*cosf(phase);
     ball(s,P(0,hip,-.60),bodyWidth,bunny?.78:.72,bunny?.78:.82,fur);
@@ -464,9 +471,9 @@ static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerT
 
     // Species-specific tail: curled Shiba plume, lush fox brush, bunny pom-pom, ringed panda tail, or cat tail.
     float sway=motion ? motion->sway.x*.52+motion->angle[2].x*.44 : 0;
-    float wag=(act==21?q*sinf(phase*(dog?9:bunny?11:5)):0)+walk*.26+sway;
+    float wag=(act==21?q*sinf(phase*(dog?9:bunny?11:fox?7:5)):0)+walk*.26+sway;
     if(bunny) {
-        V puff=P(.22*wag,hip-.02+.08*hop,-1.34);
+        V puff=P(.22*wag,hip-.02+.08*fminf(1.f,hop),-1.34);
         ball(s,puff,.36,.35,.36,caramel?0xfff5e6:0xffffff);
     } else {
         Ring tail[21];
@@ -477,11 +484,14 @@ static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerT
                 float a=u*5.97f;
                 v=P(.66*u+.34*bend,hip+.25+.68*(1-cosf(a))-.41*u,-.94-.77*sinf(a)-.28*u);
             } else if(fox) {
-                // Big fluffy S-curved fox brush with generous white tip.
-                v=P(.42*sinf(2.6*u)+.52*bend,hip+.14+.68*sinf(2.1*u)-.18*u,-.92-1.50*u);
+                // Big fluffy S-curved fox brush with generous white tip (extra dramatic sweep on act==21).
+                float foxWave=(act==21 ? 1.55f : 1.f);
+                v=P(.42*sinf(2.6*u)+.62*foxWave*bend,hip+.14+.72*sinf(2.1*u)-.18*u+.28*foxDive*u,-.92-1.52*u);
             } else if(panda) {
-                // Thick, long, horizontally floating ringed tail.
-                v=P(.28*sinf(2.2*u)+.45*bend,hip+.08+.24*sinf(2.5*u),-.96-1.44*u);
+                // Thick, long ringed tail — wraps visibly around her side right up to her front paws/cheek on act==23!
+                V normal=P(.28*sinf(2.2*u)+.45*bend,hip+.08+.24*sinf(2.5*u),-.96-1.44*u);
+                V wrap=P(1.06f*sinf(u*2.75f),hip+.18+.66*u,-.86f+2.05f*u);
+                v=normal+(wrap-normal)*pandaTailHug;
             } else {
                 float up=fminf(1,run+leap+(1-run)*(act==21?q:0));
                 float a=u*(midnight?1.66:2.79);
@@ -518,21 +528,32 @@ static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerT
             paw.z+=stride*(.15+.24*gallop)+(front?.86:-.81)*leap;
             paw.y+=rise*(.10+.13*gallop)+.65*leap+.22*load;
             if (!front) {
-                paw.z+=.42*sit;
+                paw.z+=.42*(sit+upright*.65f);
                 ball(s,base+P(.048*f,-.14,.055),bunny?.38:.332,.47,.456,fur);
             } else {
-                paw+=P(.08*f,.02,.66)*stretch*(panda?0:1);
-                paw+=P(.28*f,1.25,.55)*rearUp;
-                if(panda && act==18) paw+=P(.16*f,.65+.18*f*sinf(phase*4),.74)*q;
+                paw+=P(.08*f,.02,.66)*stretch*((panda||bunny)?0:1);
+                // RedPanda iconic bipedal high-paw threat stance!
+                if(pandaThreat>0.01f) paw+=P(.38f*f+.10f*sinf(phase*6.f),1.48f,.44f)*pandaThreat;
+                // RedPanda standing apple-begging stance!
+                if(pandaBeg>0.01f) paw+=P(-.06f*f,.86f+.20f*sinf(phase*7.f),.68f)*pandaBeg;
+                // RedPanda cozy tail hug!
+                if(pandaTailHug>0.01f) paw+=P(.22f+.14f*f,.48f,.62f)*pandaTailHug;
+                // Bunny authentic periscope stand (paws tucked neatly at chest)!
+                if(bunnyStand>0.01f) paw+=P(-.12f*f,.72f,.44f)*bunnyStand;
+                // Bunny BOTH paws lift to groom floppy ear!
+                if(bunnyWash>0.01f) paw+=P(f<0 ? .08f : -.28f,1.34f+.22f*sinf(5*phase),.76f)*bunnyWash;
+                // RedFox steep snow-dive pounce!
+                if(foxDive>0.01f) paw+=P(.05f*f,.18f-.26f*cosf(phase),.86f)*foxDive;
                 paw+=P(0,.08,-.08)*sleep;
                 paw+=P(0,.11*(1+f*sinf(phase*7)),.30+.13*f*cosf(phase*7))*knead;
                 if(act==12) paw+=P(.10*f,.58+.09*f*cosf(phase*4),.36)*q;
                 if(act==13 && f==-1) paw+=P(.055,dog?.42:.32,dog?.54:.78)*q;
                 if(act==16 && f==1) paw+=(dog||fox) ? P(.14,.59,.68)*q : P(.29,.55+.18*sinf(phase*5),.46)*q;
-                if(act==19 && (dog||fox||bunny||panda)) paw+=P(.08*f,.19*(1+f*sinf(phase*8)),.43+.24*f*cosf(phase*8))*q;
+                if(act==19 && (dog||fox||bunny||panda)) paw+=P(.08*f,.22*(1+f*sinf(phase*8)),.46+.24*f*cosf(phase*8))*q;
                 if(act==20 && !dog) paw+=P(0,.42+.17*f*sinf(phase*6),.39)*q;
                 if(f<0) paw+=P(.115,1.48+.25*sinf(5*phase),.83)*wash;
-                paw+=P(.10*f,.26,(dog||fox)?.42:.63)*play*(panda?0:1);
+                paw+=P(.10*f,.26,dog?.42:.63)*play*((panda||fox||bunny)?0:1);
+                if(bunnyBinky>0.01f) paw+=P(.14f*f,.34f,.46f)*bunnyBinky;
             }
             V knee=(base+paw)*.5f+P(0,.018+.15*rise, (front?-1:1)*(.115+.17*rise));
             float r=dog?.211:panda?.215:fox?.162:.169;
@@ -553,16 +574,16 @@ static void animal(Scene *s,float phase,float run,int act,float yaw,const TigerT
     ball(s,P(-.034,throat-.126,1.018),.044,.04,.021,cream);
     linkPart(s,P(-.054,throat-.189,1.026),P(.055,throat-.189,1.026),.014,brown);
 
-    float tilt=act==22?q*(dog||fox?.39:.24):-.206*wash;
-    float pitch=.28-.32*crouch-.39*sniff-.24*wash+.16*rearUp;
-    float nod=sniff*(.064*cosf(phase*8)-.185)-.097*wash;
+    float tilt=act==22?q*(fox?.46f:dog?.39f:.24f):-.206*(wash+bunnyWash)+.24f*pandaTailHug;
+    float pitch=.28-.32*crouch-.39*sniff-.24*(wash+bunnyWash)-.46*foxDive+.18*pandaThreat+.12*bunnyStand+.10*pandaBeg;
+    float nod=sniff*(.064*cosf(phase*8)-.185)-.097*(wash+bunnyWash);
     float pant=dog ? .20*(1-sleep)+.24*run+(act==20 ? q*(.54+.22*sinf(phase*9)):0) : 0;
     if(act==20 && dog) pitch+=.10*q;
-    float blink=act==17?fminf(1,1.45*q):fminf(1,sleep+wash+.92*knead);
-    yaw+=sniff*.21*sinf(phase*4);
-    float twitch=q*(.235+.16*sinf(phase*5));
-    petHead(s,species,midnight,ginger,caramel,fur,chest+1.035+nod,.35+.28*crouch-.12*rearUp,yaw,pitch,tilt,blink,pant,twitch,
-            act==24?-1:act==25?1:0,wash,hop);
+    float blink=act==17?fminf(1,1.45*q):fminf(1,sleep+wash+bunnyWash+pandaTailHug+.92*knead);
+    yaw+=sniff*.21*sinf(phase*4)+bunnyStand*.42f*sinf(phase*3.f)+bunnyBinky*.34f*sinf(phase*3.f);
+    float twitch=q*((bunny?.44f:.235f)+.18f*sinf(phase*5));
+    petHead(s,species,midnight,ginger,caramel,fur,chest+1.035+nod,.35+.28*crouch-.16*upright,yaw,pitch,tilt,blink,pant,twitch,
+            act==24?-1:act==25?1:(bunnyWash>.1f?-1:0),wash+bunnyWash*.6f,hop);
 }
 
 static void model(Scene *s,float phase,float run,int act,float headYaw,const TigerTail *motion,BOOL bodyOnly) {
@@ -617,10 +638,12 @@ static void model(Scene *s,float phase,float run,int act,float headYaw,const Tig
             paw+=P(.56*f,1.25,.24)*reach;
         }
         if(act==19 || act==20) {
-            float a=(act==19 ? 1 : -1)*phase*2;
-            paw+=P(.24*f,.48+.34*f*sinf(a),.42+.30*f*cosf(a))*reach;
+            // Ju Fufu martial-arts tiger claw combo: crisp alternating forward kung-fu jabs!
+            float jab=f*sinf((act==19 ? 1 : -1)*phase*5.f);
+            float punch=fmaxf(0.f,jab);
+            paw+=P(-.18f*f*punch,.44f+.22f*punch,.32f+.52f*punch)*reach;
         }
-        if(act==14) { paw+=P(.42*f,.94,.48)*reach; }
+        if(act==14) { paw+=P(.44f*f,.98f,.48f)*reach; }
         if(act==23 && sign==-1) {
             paw+=P(.48,.50+.044*lick,.86)*groom;
         }
@@ -749,11 +772,13 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
     };
     float swing=run*sinf(phase)*(1+.28f*run), lift=run*fabsf(cosf(phase));
     float reach=act ? sinf(phase) : 0;
-    float shy=act==23 ? fminf(1.f,reach*1.65f) : 0;
-    float jump=act==14 ? .32f*reach : 0;
-    float sit=(act==15) ? fminf(1.f,reach*2.2f) : (act==17 ? fminf(1.f,reach*1.55f) : 0.f);
+    float shyPanic=(act==23) ? fminf(1.f,reach*1.75f) : 0.f;
+    float jump=(act==14) ? .26f*reach : (act==20 ? .09f*reach*fabsf(sinf(phase*7.f)) : 0.f);
+    float sit=(act==15) ? fminf(1.f,reach*2.2f) : (act==17 ? fminf(1.f,reach*1.65f) : 0.f);
     float patTap=(act==13) ? reach*reach : 0.f;
-    s->bob=lift*.074f+jump-0.54f*sit-0.06f*patTap;
+    float tremor=(act==23 ? .048f*shyPanic*sinf(phase*22.f) : act==12 ? .028f*sinf(phase*16.f) : 0.f);
+    s->bob=lift*.074f+jump-0.54f*sit-0.06f*patTap+(act==18?.07f*reach:0.f);
+    s->offset=P(tremor,0,0);
 
     // 1. Torso: white collared school blouse + black choker + bright crimson-red diagonal necktie + pink backpack straps
     ball(s,P(0,1.42,0),.46,.49,.32,cShirt);
@@ -778,7 +803,12 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
     ball(s,P(0,1.36f,-.44f),.36,.34,.22,cPinkMain);
     ball(s,P(0,1.25f,-.56f),.29,.18,.12,cPinkLight); // backpack front pocket highlight
     ball(s,P(0,1.56f,-.46f),.24,.09,.15,cPinkMain);  // backpack top flap
-    float wingFlap=0.18f*sinf(phase*3.f)*(run>0.05f || act==14 || act==16 ? 1.f : 0.f)+(act==14 ? .26f*reach : 0.f);
+    float wingFlap=0.18f*sinf(phase*3.f)*(run>0.05f || act==14 || act==16 || act==21 ? 1.f : 0.f)
+        +(act==14 ? .42f*reach : 0.f)
+        +(act==25 ? .65f*reach*sinf(phase*6.f) : 0.f)
+        +(act==23 ? .32f*shyPanic*sinf(phase*18.f) : 0.f)
+        +(act==18 ? .30f*reach : 0.f)
+        -(act==15 ? .35f*sit : 0.f);
     for (int f=-1;f<=1;f+=2) {
         V wRoot=P(.22f*f,1.34f,-.44f);
         // Sweeping large upper feather plume (clearly visible from BOTH front 3/4 and back views!)
@@ -840,8 +870,8 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
         V hip=P(f*.235,.86,0);
         V standKnee=P(f*.24,.56+.17*rise,.32*step+.09*rise);
         V standFoot=P(f*.24,.235+.26*rise-lift*.074f,.56*step);
-        V sitKnee=P(f*.38,.84,.44);
-        V sitFoot=P(f*.46,.76,.86);
+        V sitKnee=(act==15) ? P(f*.29f,.92f,.52f) : P(f*.38f,.84f,.44f);
+        V sitFoot=(act==15) ? P(f*.32f,.72f,.82f) : P(f*.46f,.76f,.86f);
         V knee=standKnee+(sitKnee-standKnee)*sit;
         V foot=standFoot+(sitFoot-standFoot)*sit;
 
@@ -888,11 +918,15 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
         ball(s,foot+P(0,-.116,.070),.212,.098,.286,cShoeSole);      // chunky pale ice-white platform sole
         linkPart(s,foot+P(-.14,.065,.15),foot+P(.14,.065,.15),.032,cShoeSole); // pale Mary Jane strap
 
-        // Jointless chibi arms: WHITE PUFFY BLOUSE SLEEVE + PINK-AND-WHITE STRIPED ARM WARMERS!
+        // Jointless chibi arms with Chinatsu's unique composer + shy idol choreography!
         V shoulder=P(.43*f,1.59,0);
         V paw=P(.65*f,1.06+.25*fabsf(step),.15-.52*step);
-        if(act==12) paw=P(.45*f,1.40+.10*f*reach,.86+.12*reach);
+        if(act==12) {
+            // Nervous tight cling!
+            paw=P(.40f*f,1.46f+.06f*f*sinf(phase*14.f),.84f+.10f*reach);
+        }
         if(act==13) {
+            // Composer crisp downward beat-tap!
             if (sign==-1) {
                 V tapPaw=P(-.40f,.84f,.58f);
                 paw=paw+(tapPaw-paw)*patTap;
@@ -900,17 +934,65 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
                 paw+=P(.06f,.14f,.12f)*patTap;
             }
         }
-        if(act==16 && sign==1) paw+=wave(phase);
-        if(act==18) paw+=P(.54*f,1.22,.24)*reach;
-        if(act==19 || act==20) {
-            float a=(act==19 ? 1 : -1)*phase*2;
-            paw+=P(.24*f,.48+.34*f*sinf(a),.42+.30*f*cosf(a))*reach;
+        if(act==14) {
+            // Idol stage heart/cheer jump — both arms arch high & wide in joyful stage cheer!
+            V cheerPaw=P(.50f*f,2.14f,.48f);
+            paw=paw+(cheerPaw-paw)*reach;
         }
-        if(act==14) paw+=P(.42*f,.94,.46)*reach;
-        if(act==23 && sign==-1) paw+=P(.46,.56,.82)*shy;
+        if(act==16) {
+            // Energetic idol wave on right + cute hand-on-hip pose on left!
+            if (sign==1) paw+=wave(phase);
+            else {
+                V hipPaw=P(-.52f,1.26f,.20f);
+                paw=paw+(hipPaw-paw)*reach;
+            }
+        }
+        if(act==18) {
+            // Late-night composer big arms-up stretch!
+            V stretchPaw=P(.58f*f,2.20f,.10f);
+            paw=paw+(stretchPaw-paw)*reach;
+        }
+        if(act==19) {
+            // Signature Composer Air-Keyboard! Rapid alternating synth-key playing in front of chest!
+            float keyTap=.13f*sinf(phase*11.f+f*1.6f);
+            V keyPaw=P(.28f*f,1.38f+keyTap,.76f);
+            paw=paw+(keyPaw-paw)*reach;
+        }
+        if(act==20) {
+            // Idol Glowstick Cheer (打Call)! Alternating enthusiastic vertical arm pumps with glowing idol lightsticks!
+            float pump=.36f*sinf(phase*7.f+f*1.5f);
+            V callPaw=P(.54f*f,1.62f+pump,.66f);
+            paw=paw+(callPaw-paw)*reach;
+        }
+        if(act==21) {
+            // Stage twirl ponytail showcase — arms poised out gracefully
+            V twirlPaw=P(.78f*f,1.30f,.24f);
+            paw=paw+(twirlPaw-paw)*reach;
+        }
+        if(act==22 && sign==1) {
+            // Melody-inspiration chin touch!
+            V thinkPaw=P(.24f,1.88f,.64f);
+            paw=paw+(thinkPaw-paw)*reach;
+        }
+        if(act==23) {
+            // ICONIC Chinatsu Social-Anxiety Face Cover & Shiver ("好紧张想找条地缝！")
+            V coverPaw=P(.27f*f,2.16f+.04f*f*sinf(phase*18.f),.94f);
+            paw=paw+(coverPaw-paw)*shyPanic;
+        }
+        if(act==24 && sign==-1) {
+            // Reaching up to adjust her triangle hairpin!
+            V clipPaw=P(-.46f,2.22f,.60f);
+            paw=paw+(clipPaw-paw)*reach;
+        }
+        if(act==25) {
+            // Wing-flap & bow bounce showcase
+            V wingPaw=P(.76f*f,1.24f,.20f);
+            paw=paw+(wingPaw-paw)*reach;
+        }
         if(sit>0.01f) {
-            V lapPaw=P(.30*f,1.08,.58);
-            paw=paw+(lapPaw-paw)*sit;
+            // act==15 curled up hugging knees; act==17 shyly covering lower cheeks!
+            V sitPaw=(act==17) ? P(.28f*f,1.82f,.64f) : P(.26f*f,.98f,.64f);
+            paw=paw+(sitPaw-paw)*sit;
         }
         // Puffy white short sleeve at shoulder -> bare upper-arm sliver -> striped pink-white arm warmer -> cute hand!
         ball(s,shoulder+P(.06*f,-.04,.02),.230,.205,.205,cShirt);
@@ -926,15 +1008,27 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
         linkPart(s,warmMid2,wrist,.144f,cPinkMain);
         ball(s,warmStart,.120,.115,.115,cChoker); // thin black arm-warmer strap
         ball(s,paw,.175,.170,.162,cSkin);
+        if(act==20 && reach>0.12f) {
+            // Glowing mint-aqua & pink idol cheer glowsticks held in her hands!
+            int stickCol=(sign<0) ? cAquaBow : cPinkMain;
+            V tip=paw+P(.14f*f,.46f*reach,.16f*reach);
+            linkPart(s,paw+P(0,-.08f,0),paw+P(.02f*f,.05f,.02f),.048f,cChoker);
+            linkPart(s,paw+P(.02f*f,.05f,.02f),tip,.062f,stickCol);
+            ball(s,tip,.072f,.072f,.072f,0xFFFFFF);
+        }
     }
 
     // 6. Head transform (creamy pale pistachio-green -> dusty sage-mint gradient hair!)
     s->cs=cosf(headYaw); s->sn=sinf(headYaw);
-    if(act==22) {
-        float angle=.31f*reach*(.8f+.2f*sinf(3*phase));
-        s->tiltSin=sinf(angle); s->tiltCos=cosf(angle);
+    float headTilt=0.f;
+    if(act==22) headTilt=.34f*reach*(.85f+.15f*sinf(3*phase));
+    else if(act==16) headTilt=.14f*reach;
+    else if(act==19) headTilt=.16f*reach*sinf(phase*5.f); // musical beat head bob while playing keyboard!
+    else if(act==24) headTilt=-.18f*reach;
+    if(fabsf(headTilt)>0.001f) {
+        s->tiltSin=sinf(headTilt); s->tiltCos=cosf(headTilt);
     }
-    float h=2.55-.09f*shy+.035f*lift-.14f*sit+(act==18?.10f:0.f)*reach-0.11f*patTap;
+    float h=2.55-.11f*shyPanic+.035f*lift-(act==15?.22f:.14f)*sit+(act==18?.10f:0.f)*reach-0.11f*patTap;
 
     // Head base (creamy pistachio top) & porcelain face
     ball(s,P(0,h,-.10),1.06,1.02,.94,cHairTop);
@@ -969,7 +1063,7 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
 
         // Prismatic aqua-mint + golden-yellow + coral-pink eyes (matched directly to official art!)
         float ex=.348f*f;
-        if((act==15 && sit>.35f) || act==14 || (act==17 && sit>.35f) || shy>.65f || (act==18 && reach>.45f)) {
+        if((act==15 && sit>.35f) || act==14 || (act==17 && sit>.35f) || shyPanic>.45f || (act==18 && reach>.45f)) {
             for(int j=0;j<6;j++) {
                 float a=j/6.f, b=(j+1)/6.f;
                 linkPart(s,cheekPoint(ex-.145+.29*a,-.19+.055*sin(a*M_PI),h,.018),
@@ -984,8 +1078,9 @@ static void chinatsuModel(Scene *s,float phase,float run,int act,float headYaw,c
             oval(s,h,ex-.062,-.098,.056,.064,.044,0xFFFFFF); // crisp white highlight
             linkPart(s,cheekPoint(ex+.120*f,-.055,h,.02),cheekPoint(ex+.238*f,.020,h,.015),.027,0x273634);
         }
-        // Soft peachy blush + cute shy open/cat mouth
-        oval(s,h,.50*f,-.465,.110,.052,.016,0xFFA7B8);
+        // Soft peachy blush (extra rosy when shy/panicked!) + cute shy open/cat mouth
+        float blushMul=(act==17 || act==23) ? (1.f+.52f*reach) : 1.f;
+        oval(s,h,.50*f,-.465,.110*blushMul,.052*blushMul,.016,0xFFA7B8);
         for(int j=0;j<5;j++) {
             float a=j*M_PI/5, b=(j+1)*M_PI/5;
             linkPart(s,P(f*(.052-.052*cos(a)),h-.425-.030*sin(a),.956),
